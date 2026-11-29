@@ -155,7 +155,7 @@
     const supabase = createClient(cfg.supabaseUrl, cfg.supabasePublishableKey, { auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true} });
     const root = document.getElementById('root');
     const modalRoot = document.getElementById('modal-root');
-    let currentUser=null, profile=null, data={}, activePage='overview', authMode='login', busy=false;
+    let currentUser=null, profile=null, data={}, activePage='overview', authMode='login', busy=false, selectedPortfolioInvestor='all';
     const money = n => new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:0}).format(Number(n||0));
     const num = n => new Intl.NumberFormat('id-ID',{maximumFractionDigits:4}).format(Number(n||0));
     const dateFmt = v => v ? new Date(v+'T00:00:00').toLocaleDateString('id-ID',{day:'2-digit',month:'short',year:'numeric'}) : '—';
@@ -316,14 +316,19 @@
       marketPriceRefreshTimer=null;
     }
     function portfolioPage(){
-      const source=data.positions||[];
-      let rows=source.map((p,i)=>({...p,_firstIndex:i,_members:[p]}));
+      const allSource=data.positions||[];
+      const investors=(data.investors||[]).filter(x=>x.role==='investor');
+      const selected=isAdmin()?investors.find(x=>x.id===selectedPortfolioInvestor):null;
+      const source=isAdmin()&&selectedPortfolioInvestor!=='all'
+        ?allSource.filter(p=>selectedPortfolioInvestor==='shared'?!p.investor_id:p.investor_id===selectedPortfolioInvestor)
+        :allSource;
+      let rows=source.map(p=>({...p,_members:[p]}));
       if(isAdmin()){
         const grouped=new Map();
-        source.forEach((p,i)=>{
+        source.forEach(p=>{
           const key=[p.market,String(p.symbol||'').trim().toUpperCase(),p.currency].join('|');
           let g=grouped.get(key);
-          if(!g){g={...p,_firstIndex:i,_members:[],quantity:0,_investedLocal:0,_investedIdr:0,_marketValue:0,_allPriced:true,_dates:[]};grouped.set(key,g);}
+          if(!g){g={...p,_members:[],quantity:0,_investedLocal:0,_investedIdr:0,_marketValue:0,_allPriced:true,_dates:[]};grouped.set(key,g);}
           const qty=Number(p.quantity||0),avg=Number(p.average_cost||0),fx=Number(p.fx_to_idr||1),price=Number(p.market_price||0);
           g._members.push(p);g.quantity+=qty;g._investedLocal+=qty*avg;g._investedIdr+=qty*avg*fx;
           if(p.market_price!==null&&p.market_price!==undefined&&price>0)g._marketValue+=qty*price*fx;else g._allPriced=false;
@@ -337,13 +342,15 @@
         const marketValue=hasPrice?(isAdmin()?p._marketValue:Number(p.quantity)*Number(p.market_price)*Number(p.fx_to_idr)):null;
         return {...p,_hasPrice:hasPrice,_invested:invested,_marketValue:marketValue,_pl:hasPrice?marketValue-invested:null,_plPct:hasPrice&&invested>0?(marketValue-invested)/invested*100:null};
       });
-      const totalInvested=prepared.reduce((s,p)=>s+p._invested,0);
+      const totalInvested=prepared.reduce((sum,p)=>sum+p._invested,0);
       const priced=prepared.filter(p=>p._hasPrice);
-      const totalValue=priced.reduce((s,p)=>s+p._marketValue,0);
+      const totalValue=priced.reduce((sum,p)=>sum+p._marketValue,0);
       const totalPl=priced.length===prepared.length?totalValue-totalInvested:null;
       const pctFmt=value=>new Intl.NumberFormat('id-ID',{minimumFractionDigits:2,maximumFractionDigits:2}).format(value)+'%';
       const totalPlPct=totalPl!==null&&totalInvested>0?totalPl/totalInvested*100:null;
-      return `<div class="page-head"><div><h2>Portofolio</h2><p>${isAdmin()?'Ringkasan seluruh kepemilikan perusahaan.':'Ringkasan aset dari transaksi akun Anda.'}</p></div></div>
+      const filter=isAdmin()?'<div class="toolbar"><label for="portfolio-investor-filter" class="muted small">Lihat portofolio:</label><select id="portfolio-investor-filter"><option value="all" '+(selectedPortfolioInvestor==='all'?'selected':'')+'>Semua investor</option><option value="shared" '+(selectedPortfolioInvestor==='shared'?'selected':'')+'>Kepemilikan bersama</option>'+investors.map(x=>'<option value="'+esc(x.id)+'" '+(selectedPortfolioInvestor===x.id?'selected':'')+'>'+esc(x.full_name)+(x.investor_code?' · '+esc(x.investor_code):'')+'</option>').join('')+'</select></div>':'';
+      const viewTitle=selected?esc(selected.full_name):selectedPortfolioInvestor==='shared'?'Kepemilikan bersama':'seluruh investor';
+      return `<div class="page-head"><div><h2>Portofolio</h2><p>${isAdmin()?'Lihat kepemilikan gabungan atau pilih investor untuk memeriksa portofolio masing-masing.':'Ringkasan aset dari transaksi akun Anda.'}</p></div>${filter}</div>
         <div class="grid metrics portfolio-metrics">
           ${metric('Nilai Pasar',priced.length?money(totalValue):'—',priced.length+' dari '+prepared.length+' aset memiliki harga','◈')}
           ${metric('Total Diinvestasikan',money(totalInvested),'Akumulasi modal pada posisi aktif','↗')}
@@ -361,9 +368,9 @@
               <div><span>Unrealized P/L</span><strong class="${p._pl===null?'':p._pl>=0?'positive':'negative'}">${p._pl===null?'—':money(p._pl)+(p._plPct===null?'':' ('+pctFmt(p._plPct)+')')}</strong></div>
             </div>
             <div class="portfolio-item-foot"><span>Update harga: ${p.valuation_date?dateFmt(p.valuation_date):'Belum tersedia'}</span>${p.price_source?'<span>Sumber: '+esc(p.price_source)+(p.price_source==='Yahoo Finance'?' · data tertunda':'')+'</span>':''}${p.price_quote_timestamp?'<span>Waktu quote: '+new Date(p.price_quote_timestamp).toLocaleString('id-ID',{timeZone:'Asia/Jakarta',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})+' WIB</span>':''}</div>
-          </section>`).join(''):'<section class="card table-empty">Belum ada posisi aktif. Catat transaksi BUY pada menu Transaksi.</section>'}
+          </section>`).join(''):'<section class="card table-empty">'+(selected?'Belum ada posisi aktif untuk investor ini.':selectedPortfolioInvestor==='shared'?'Belum ada posisi kepemilikan bersama.':'Belum ada posisi aktif. Catat transaksi BUY pada menu Transaksi.')+'</section>'}
         </div>
-        <div class="muted small portfolio-note">Avg Cost dihitung dari transaksi BUY tanpa broker fee. Unrealized P/L adalah nilai pasar dikurangi total investasi. Harga pasar saham BEI, saham AS, dan kripto diperbarui otomatis dari Yahoo Finance. Data dapat tertunda; harga transaksi dan Avg Cost tidak berubah.</div>`;
+        <div class="muted small portfolio-note">Avg Cost dihitung dari transaksi BUY tanpa broker fee. Unrealized P/L adalah nilai pasar dikurangi total investasi. Harga pasar saham BEI, saham AS, dan kripto diperbarui otomatis dari Yahoo Finance. Data dapat tertunda; harga transaksi dan Avg Cost tidak berubah. ${isAdmin()?'Tampilan saat ini: '+viewTitle+'.':''}</div>`;
     }
     function transactionsPage(){
       const rows=data.transactions||[];
@@ -405,6 +412,7 @@
       syncThemeButton();
       themeBtn.addEventListener('click',()=>{applyTheme(document.documentElement.dataset.theme==='light'?'dark':'light');syncThemeButton()});
       root.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',()=>{activePage=b.dataset.page;renderApp()}));
+      root.querySelector('#portfolio-investor-filter')?.addEventListener('change',e=>{selectedPortfolioInvestor=e.target.value;renderApp()});
       const sidebar=root.querySelector('.sidebar'),menuBtn=root.querySelector('#menu-toggle');
       const setMenu=open=>{sidebar.classList.toggle('menu-open',open);menuBtn.setAttribute('aria-expanded',String(open));menuBtn.setAttribute('aria-label',open?'Tutup menu navigasi':'Buka menu navigasi')};
       menuBtn.addEventListener('click',()=>setMenu(!sidebar.classList.contains('menu-open')));
