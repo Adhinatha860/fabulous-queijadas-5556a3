@@ -211,7 +211,7 @@
     }
     async function loadData(){
       const transactionQuery=supabase.from('portfolio_transactions').select('*');
-      if(!isAdmin())transactionQuery.or(`investor_id.eq.${profile.id},investor_id.is.null`);
+      if(!isAdmin())transactionQuery.eq('investor_id',profile.id);
       const queries=[
         supabase.from('portfolio_positions_derived').select('*').order('market').order('symbol'),
         transactionQuery.order('trade_date',{ascending:false}).limit(1000),
@@ -264,8 +264,52 @@
       if(total<=0)return `<div class="table-empty">Alokasi berdasarkan nilai pasar belum tersedia karena harga pasar posisi belum diisi.</div>`;
       return `<div class="alloc-list">${v.map(x=>{const amount=priced.filter(p=>p.market===x.key).reduce((s,p)=>s+Number(p.quantity)*Number(p.market_price)*Number(p.fx_to_idr),0),pct=amount/total*100;return `<div class="alloc-row"><div class="alloc-name"><span class="legend-dot" style="background:${x.color}"></span>${x.name}</div><div class="alloc-val">${pct.toFixed(1)}%</div><div class="track"><span style="width:${pct}%;background:${x.color}"></span></div></div>`}).join('')}</div>`;
     }
+    function scopedOverviewPage(investorId){
+      const admin=isAdmin(),shared=investorId==='shared';
+      const positions=(data.positions||[]).filter(p=>shared?!p.investor_id:p.investor_id===investorId);
+      const transactions=(data.transactions||[]).filter(t=>shared?!t.investor_id:t.investor_id===investorId);
+      const capital=(data.capital||[]).filter(c=>shared?!c.investor_id:c.investor_id===investorId);
+      const dividends=(data.dividends||[]).filter(d=>shared?!d.investor_id:d.investor_id===investorId);
+      const snapshots=(data.snapshots||[]).filter(x=>shared?!x.investor_id:x.investor_id===investorId);
+      const priced=positions.filter(p=>Number(p.market_price)>0);
+      const marketValue=priced.reduce((v,p)=>v+Number(p.quantity)*Number(p.market_price)*Number(p.fx_to_idr||1),0);
+      const invested=positions.reduce((v,p)=>v+Number(p.quantity)*Number(p.average_cost)*Number(p.fx_to_idr||1),0);
+      const unrealized=priced.reduce((v,p)=>v+(Number(p.market_price)-Number(p.average_cost))*Number(p.quantity)*Number(p.fx_to_idr||1),0);
+      const realized=transactions.reduce((v,t)=>v+Number(t.realized_pnl_idr||0),0);
+      const fees=transactions.reduce((v,t)=>v+Number(t.broker_fee_idr||0),0);
+      const dividendNet=dividends.reduce((v,d)=>v+Number(d.net_amount_idr||0),0);
+      const cash=cashBalanceFor(investorId),totalAssets=marketValue+cash,netProfit=realized+dividendNet-fees,distributable=Math.max(0,netProfit);
+      const netCapital=capital.reduce((v,c)=>v+(c.movement_type==='deposit'?1:-1)*Number(c.amount_idr||0),0);
+      const pct=invested>0?unrealized/invested*100:null;
+      const investor=(data.investors||[]).find(i=>i.id===investorId);
+      const scopeName=shared?'Kepemilikan bersama':investor?.full_name||'Portofolio saya';
+      const metrics=[
+        metric('Total Aset',money(totalAssets),'Nilai pasar aset + saldo cash','◈'),
+        metric('Modal Bersih',money(netCapital),'Setoran dikurangi penarikan','◉'),
+        metric('Nilai Pasar',money(marketValue),priced.length+' posisi memiliki harga','◈'),
+        metric('Saldo Cash',money(cash),'Kas setelah setoran, transaksi, dan dividen','▣',cash<0?'negative':''),
+        metric('Unrealized P/L',money(unrealized),pct===null?'Persentase belum tersedia':pctFmt(pct)+' dari invested cost','⌁',unrealized>=0?'positive':'negative'),
+        metric('Realized P/L Bersih',money(netProfit),'P/L jual + dividen bersih − broker fee','◉',netProfit>=0?'positive':'negative'),
+        metric('Hak Investor (50%)',money(distributable*.5),'Estimasi porsi investor dari profit positif','♙','positive'),
+        metric('Hak AAI (50%)',money(distributable*.5),'Estimasi porsi AAI dari profit positif','◆','gold')
+      ].join('');
+      const marketRows=[{k:'IDX',n:'Saham Indonesia'},{k:'US',n:'Saham Amerika'},{k:'CRYPTO',n:'Aset Kripto'}].map(m=>{
+        const ps=positions.filter(p=>p.market===m.k),v=ps.filter(p=>Number(p.market_price)>0).reduce((a,p)=>a+Number(p.quantity)*Number(p.market_price)*Number(p.fx_to_idr||1),0);
+        const pl=ps.filter(p=>Number(p.market_price)>0).reduce((a,p)=>a+(Number(p.market_price)-Number(p.average_cost))*Number(p.quantity)*Number(p.fx_to_idr||1),0);
+        return '<tr><td>'+m.n+'</td><td>'+money(v)+'</td><td>'+ps.length+'</td><td class="'+(pl>=0?'positive':'negative')+'">'+money(pl)+'</td></tr>';
+      }).join('');
+      const recent=transactions.slice(0,8);
+      const filter=admin?'<div class="toolbar"><label class="muted small">Lihat Overview:</label><select data-investor-scope-filter><option value="all">Semua investor</option><option value="shared" '+(shared?'selected':'')+'>Kepemilikan bersama</option>'+ (data.investors||[]).filter(i=>i.role==='investor').map(i=>'<option value="'+esc(i.id)+'" '+(i.id===investorId?'selected':'')+'>'+esc(i.full_name)+'</option>').join('')+'</select></div>':'';
+      return '<div class="page-head"><div><h2>Ringkasan '+esc(scopeName)+'</h2><p>Overview menampilkan kondisi dan kinerja investasi secara ringkas.</p></div>'+filter+'</div>'+
+        '<div class="grid metrics overview-metrics">'+metrics+'</div>'+
+        '<div class="grid columns overview-main"><section class="card"><div class="card-head"><div><h3>Asset Growth</h3><div class="card-sub">Perkembangan total aset berdasarkan snapshot</div></div><span class="tag draft">'+snapshots.length+' TITIK DATA</span></div><div class="chart-area">'+chartSvg(snapshots)+'</div></section><section class="card"><div class="card-head"><div><h3>Ringkasan Portofolio</h3><div class="card-sub">Nilai pasar per instrumen</div></div></div><div class="table-wrap"><table><thead><tr><th>PASAR</th><th>NILAI PASAR</th><th>POSISI</th><th>UNREALIZED P/L</th></tr></thead><tbody>'+marketRows+'</tbody></table></div><p class="muted small">Rincian kuantitas, average cost, dan harga tiap aset tersedia di menu Portfolio.</p></section></div>'+
+        '<section class="card overview-section"><div class="card-head"><div><h3>Transaksi Terbaru</h3><div class="card-sub">Aktivitas terakhir pada '+esc(scopeName)+'</div></div><button class="btn ghost small-btn" data-page="transactions">Lihat semua transaksi</button></div>'+transactionTable(recent)+'</section>';
+    }
     function overviewPage(){
-      const t=totals(),admin=isAdmin(),dividends=(data.dividends||[]).reduce((s,d)=>s+Number(d.net_amount_idr||0),0),realizedIncome=t.realized+dividends,cashBalance=cashBalanceFor('all'),totalAssets=t.value+cashBalance;
+      const admin=isAdmin();
+      if(!admin)return scopedOverviewPage(profile.id);
+      if(selectedPortfolioInvestor!=='all')return scopedOverviewPage(selectedPortfolioInvestor);
+      const t=totals(),dividends=(data.dividends||[]).reduce((s,d)=>s+Number(d.net_amount_idr||0),0),realizedIncome=t.realized+dividends,cashBalance=cashBalanceFor('all'),totalAssets=t.value+cashBalance;
       const pending=(data.allocations||[]).filter(x=>x.payment_status!=='paid').reduce((s,x)=>s+Number(x.amount_idr||0),0),paid=(data.allocations||[]).filter(x=>x.payment_status==='paid').reduce((s,x)=>s+Number(x.amount_idr||0),0);
       const pct=t.invested>0?t.unrealized/t.invested*100:null,positions=data.positions||[],investors=(data.investors||[]).filter(x=>x.role==='investor');
       const markets=[{k:'IDX',n:'Saham Indonesia'},{k:'US',n:'Saham Amerika'},{k:'CRYPTO',n:'Aset Kripto'}].map(m=>{const ps=positions.filter(p=>p.market===m.k),v=ps.filter(p=>Number(p.market_price)>0).reduce((s,p)=>s+Number(p.quantity)*Number(p.market_price)*Number(p.fx_to_idr),0),pl=ps.filter(p=>Number(p.market_price)>0).reduce((s,p)=>s+(Number(p.market_price)-Number(p.average_cost))*Number(p.quantity)*Number(p.fx_to_idr),0);return {...m,ps,v,pl,pct:t.value>0?v/t.value*100:0}});
@@ -279,55 +323,18 @@
       if(unassigned)alerts.push(unassigned+' transaksi belum dihubungkan ke investor.');
       if(!data.snapshots?.length)alerts.push('Belum ada snapshot historis untuk grafik pertumbuhan aset.');
       if(pending>0)alerts.push('Profit Sharing belum dibayar sebesar '+money(pending)+'.');
-      const metrics=[
-        metric('Total Aset AAI',money(totalAssets),t.unpricedCount?t.pricedCount+' posisi berharga · '+t.unpricedCount+' belum berharga · termasuk cash':'Nilai pasar seluruh posisi + saldo cash','◈'),
-        metric('Invested Cost',t.invested?money(t.invested):'—','Nilai cost posisi yang masih dimiliki','↗'),
-        metric('Net Capital',t.capital?money(t.capital):'—','Setoran dikurangi penarikan seluruh investor','◉'),
-        metric('Unrealized P/L',t.pricedCount?money(t.unrealized):'—',pct===null?'Persentase belum tersedia':pctFmt(pct)+' dari invested cost','⌁',t.unrealized>=0?'positive':'negative'),
-        metric('Realized P/L + Dividends',realizedIncome?money(realizedIncome):'—','Broker fee tercatat terpisah: '+money(t.fees),'◉',realizedIncome>=0?'positive':'negative'),
-        metric('Active Investors',String(t.activeInvestors.length),positions.length+' posisi dalam pengelolaan','♙')
-      ].join('');
+      const metrics=[metric('Total Aset AAI',money(totalAssets),'Nilai pasar seluruh posisi + saldo cash','◈'),metric('Invested Cost',money(t.invested),'Cost posisi yang masih dimiliki','↗'),metric('Net Capital',money(t.capital),'Setoran dikurangi penarikan','◉'),metric('Unrealized P/L',money(t.unrealized),pct===null?'Persentase belum tersedia':pctFmt(pct),'⌁',t.unrealized>=0?'positive':'negative'),metric('Realized P/L + Dividends',money(realizedIncome),'Broker fee: '+money(t.fees),'◉',realizedIncome>=0?'positive':'negative'),metric('Active Investors',String(t.activeInvestors.length),positions.length+' posisi','♙')].join('');
       const marketHtml=markets.map(m=>'<tr><td><strong>'+m.n+'</strong><div class="subsymbol">'+m.ps.length+' posisi</div></td><td>'+(m.v?money(m.v):'—')+'</td><td>'+m.pct.toFixed(1)+'%</td><td class="'+(m.pl>=0?'positive':'negative')+'">'+money(m.pl)+'</td></tr>').join('');
-      const topHtml=ranked.length?ranked.slice(0,3).concat(ranked.length>3?ranked.slice(-3).reverse():[]).map(p=>'<tr><td><strong>'+esc(p.symbol)+'</strong><div class="subsymbol">'+marketTag(p.market)+(admin&&p.investor_id?' · '+esc(investors.find(i=>i.id===p.investor_id)?.full_name||'Investor'):'')+'</div></td><td>'+money(p.v)+'</td><td class="'+(p.pl>=0?'positive':'negative')+'">'+money(p.pl)+'</td><td class="'+(p.r>=0?'positive':'negative')+'">'+pctFmt(p.r)+'</td></tr>').join(''):'<tr><td colspan="4" class="table-empty">Belum ada posisi berharga.</td></tr>';
+      const topHtml=ranked.length?ranked.slice(0,3).concat(ranked.length>3?ranked.slice(-3).reverse():[]).map(p=>'<tr><td><strong>'+esc(p.symbol)+'</strong><div class="subsymbol">'+marketTag(p.market)+(p.investor_id?' · '+esc(investors.find(i=>i.id===p.investor_id)?.full_name||'Investor'):'')+'</div></td><td>'+money(p.v)+'</td><td class="'+(p.pl>=0?'positive':'negative')+'">'+money(p.pl)+'</td><td class="'+(p.r>=0?'positive':'negative')+'">'+pctFmt(p.r)+'</td></tr>').join(''):'<tr><td colspan="4" class="table-empty">Belum ada posisi berharga.</td></tr>';
       const alertHtml=alerts.length?alerts.map(x=>'<div class="alert-item"><span class="alert-mark">!</span><div>'+esc(x)+'</div></div>').join(''):'<div class="alert-item success"><span class="alert-mark">✓</span><div>Tidak ada peringatan utama.</div></div>';
-      const recent=(data.transactions||[]).slice(0,6);
-      return '<div class="grid metrics overview-metrics">'+metrics+'</div>'+
-      '<div class="grid columns overview-main"><section class="card"><div class="card-head"><div><h3>Asset Growth</h3><div class="card-sub">Nilai pasar berdasarkan snapshot tersimpan</div></div><div class="toolbar"><span class="tag draft">'+(data.snapshots||[]).length+' TITIK DATA</span>'+(admin?'<button class="btn ghost small-btn" id="add-snapshot">＋ Catat Snapshot</button>':'')+'</div></div><div class="chart-area">'+chartSvg((data.snapshots||[]).filter(x=>!x.investor_id))+'</div><div class="muted small" style="margin-top:8px">Grafik hanya memakai data snapshot aktual, tidak membuat estimasi.</div></section><section class="card"><div class="card-head"><div><h3>Portfolio Allocation</h3><div class="card-sub">Komposisi nilai pasar posisi</div></div></div>'+allocBreakdown()+'</section></div>'+
+      const selector='<div class="toolbar"><label class="muted small">Lihat Overview:</label><select data-investor-scope-filter><option value="all" selected>Semua investor</option><option value="shared">Kepemilikan bersama</option>'+investors.map(i=>'<option value="'+esc(i.id)+'">'+esc(i.full_name)+'</option>').join('')+'</select></div>';
+      return '<div class="page-head"><div><h2>Overview AAI</h2><p>Ringkasan menyeluruh seluruh portofolio yang dikelola.</p></div>'+selector+'</div>'+
+      '<div class="grid metrics overview-metrics">'+metrics+'</div>'+
+      '<div class="grid columns overview-main"><section class="card"><div class="card-head"><div><h3>Asset Growth</h3><div class="card-sub">Nilai pasar + cash berdasarkan snapshot</div></div><div class="toolbar"><span class="tag draft">'+(data.snapshots||[]).filter(x=>!x.investor_id).length+' TITIK DATA</span><button class="btn ghost small-btn" id="add-snapshot">＋ Catat Snapshot</button></div></div><div class="chart-area">'+chartSvg((data.snapshots||[]).filter(x=>!x.investor_id))+'</div></section><section class="card"><div class="card-head"><div><h3>Portfolio Allocation</h3><div class="card-sub">Komposisi nilai pasar posisi</div></div></div>'+allocBreakdown()+'</section></div>'+
       '<div class="grid two-col overview-panels"><section class="card"><div class="card-head"><div><h3>Market Performance</h3><div class="card-sub">Kinerja berdasarkan pasar</div></div></div><div class="table-wrap"><table><thead><tr><th>PASAR</th><th>MARKET VALUE</th><th>ALOKASI</th><th>UNREALIZED P/L</th></tr></thead><tbody>'+marketHtml+'</tbody></table></div></section><section class="card"><div class="card-head"><div><h3>Top & Bottom Positions</h3><div class="card-sub">Return posisi dengan harga pasar</div></div></div><div class="table-wrap"><table><thead><tr><th>INSTRUMEN</th><th>MARKET VALUE</th><th>UNREALIZED P/L</th><th>RETURN</th></tr></thead><tbody>'+topHtml+'</tbody></table></div></section></div>'+
-      '<section class="card overview-section"><div class="card-head"><div><h3>Investor Performance</h3><div class="card-sub">Setiap portofolio investor dihitung secara terpisah</div></div><button class="btn ghost small-btn" data-page="investors">Kelola investor</button></div><div class="table-wrap"><table><thead><tr><th>INVESTOR</th><th>NET CAPITAL</th><th>CASH</th><th>MARKET VALUE</th><th>TOTAL ASET</th><th>UNREALIZED P/L</th><th>POSISI</th><th>STATUS</th></tr></thead><tbody>'+(investorHtml||'<tr><td colspan="8" class="table-empty">Belum ada investor.</td></tr>')+'</tbody></table></div></section>'+
+      '<section class="card overview-section"><div class="card-head"><div><h3>Investor Performance</h3><div class="card-sub">Setiap investor dihitung secara terpisah</div></div><button class="btn ghost small-btn" data-page="investors">Kelola investor</button></div><div class="table-wrap"><table><thead><tr><th>INVESTOR</th><th>NET CAPITAL</th><th>CASH</th><th>MARKET VALUE</th><th>TOTAL ASET</th><th>UNREALIZED P/L</th><th>POSISI</th><th>STATUS</th></tr></thead><tbody>'+(investorHtml||'<tr><td colspan="8" class="table-empty">Belum ada investor.</td></tr>')+'</tbody></table></div></section>'+
       '<div class="grid two-col overview-panels"><section class="card"><div class="card-head"><div><h3>Profit Sharing Monitor</h3><div class="card-sub">Distribusi per investor sesuai kebijakan 50:50</div></div><button class="btn ghost small-btn" data-page="distributions">Lihat detail</button></div><div class="profit-monitor"><div><span>Total alokasi tercatat</span><strong>'+money(t.allocated)+'</strong></div><div><span>Sudah dibayar</span><strong class="positive">'+money(paid)+'</strong></div><div><span>Menunggu pembayaran</span><strong class="'+(pending>0?'negative':'')+'">'+money(pending)+'</strong></div></div></section><section class="card"><div class="card-head"><div><h3>Monitoring & Alerts</h3><div class="card-sub">Kualitas data dan tindak lanjut</div></div><span class="tag '+(alerts.length?'pending':'active')+'">'+alerts.length+' ITEM</span></div><div class="alert-list">'+alertHtml+'</div><div class="muted small" style="margin-top:10px">Sinkronisasi terakhir: '+(latest?.finished_at?new Date(latest.finished_at).toLocaleString('id-ID'):'Belum ada')+' · '+esc(latest?.status||'unknown')+' · '+Number(latest?.updated_count||0)+' harga diperbarui</div></section></div>'+
-      '<section class="card overview-section"><div class="card-head"><div><h3>Recent Transactions</h3><div class="card-sub">Aktivitas transaksi terbaru</div></div><button class="btn ghost small-btn" data-page="transactions">Lihat semua</button></div>'+transactionTable(recent)+'</section>';
-    }
-    function transactionTable(rows){
-      if(!rows.length)return `<div class="table-empty">Belum ada transaksi yang dicatat.</div>`;
-      return `<div class="table-wrap"><table><thead><tr><th>TANGGAL</th><th>INVESTOR</th><th>INSTRUMEN</th><th>PASAR</th><th>AKSI</th><th>KUANTITAS</th><th>HARGA PEMBELIAN</th><th>NILAI TRANSAKSI</th><th>MARKET PRICE TERKINI</th><th>NILAI MARKET POSISI</th><th>BROKER FEE</th><th>REALIZED P/L</th>${isAdmin()?'<th>AKSI</th>':''}</tr></thead><tbody>${rows.map(r=>{const p=(data.positions||[]).find(x=>x.market===r.market&&String(x.symbol||'').toUpperCase()===String(r.symbol||'').toUpperCase()&&(x.investor_id||null)===(r.investor_id||null));const hasMarket=p&&p.market_price!==null&&p.market_price!==undefined&&Number(p.market_price)>0;const marketValue=hasMarket?Number(p.quantity)*Number(p.market_price)*Number(p.fx_to_idr):null;return `<tr><td>${dateFmt(r.trade_date)}</td><td>${(()=>{const inv=(data.investors||[]).find(i=>i.id===r.investor_id);return inv?`<div class="symbol">${esc(inv.full_name||"Investor")}</div><div class="subsymbol">${esc(inv.investor_code||"")}</div>`:`<div class="symbol">Portofolio Bersama</div><div class="subsymbol">Belum dialokasikan ke investor</div>`})()}</td><td><div class="symbol">${esc(r.symbol)}</div><div class="subsymbol">${esc(r.asset_name||'')}</div></td><td>${marketTag(r.market)}</td><td><span class="tag ${r.side==='BUY'?'buy':'sell'}">${r.side}</span></td><td>${num(r.quantity)}</td><td>${num(r.unit_price)} ${esc(r.currency||'')}</td><td>${money(Number(r.quantity)*Number(r.unit_price)*Number(r.fx_to_idr))}</td><td>${hasMarket?num(p.market_price)+' '+esc(p.currency||''):'Belum diatur'}</td><td>${marketValue===null?'—':money(marketValue)}</td><td>${money(r.broker_fee_idr)}</td><td class="${Number(r.realized_pnl_idr)>=0?'positive':'negative'}">${money(r.realized_pnl_idr)}</td>${isAdmin()?`<td><button class="btn ghost small-btn" data-transaction-edit="${r.id}">Edit</button> <button class="btn danger small-btn" data-transaction-delete="${r.id}">Hapus</button></td>`:''}</tr>`}).join('')}</tbody></table></div>`;
-    }
-    const marketTag=m=>`<span class="tag ${m==='IDX'?'idx':m==='US'?'us':'crypto'}">${m==='IDX'?'BEI':m==='US'?'US STOCK':'CRYPTO'}</span>`;
-    let marketPriceRefreshTimer=null, marketPriceRefreshBusy=false;
-    async function refreshMarketPrices(silent=true){
-      if(marketPriceRefreshBusy||!currentUser)return;
-      marketPriceRefreshBusy=true;
-      try{
-        const {data:out,error}=await supabase.functions.invoke('aai-market-prices',{body:{action:'sync'}});
-        if(error)throw error;
-        if(out?.error)throw new Error(out.error);
-        await loadData();
-        renderApp();
-        if(!silent&&out?.message)notify(out.message);
-        if(!silent&&out?.errors?.length)notify(out.errors.map(x=>x.symbol+': '+x.error).join(' · '),true);
-      }catch(error){
-        if(!silent)notify(error instanceof Error?error.message:'Gagal memperbarui harga Yahoo Finance.',true);
-        console.error('AAI automatic market price sync:',error);
-      }finally{marketPriceRefreshBusy=false;}
-    }
-    function startMarketPriceAutoRefresh(){
-      if(marketPriceRefreshTimer)clearInterval(marketPriceRefreshTimer);
-      void refreshMarketPrices(true);
-      marketPriceRefreshTimer=setInterval(()=>void refreshMarketPrices(true),15*60*1000);
-    }
-    function stopMarketPriceAutoRefresh(){
-      if(marketPriceRefreshTimer)clearInterval(marketPriceRefreshTimer);
-      marketPriceRefreshTimer=null;
+      '<section class="card overview-section"><div class="card-head"><div><h3>Recent Transactions</h3><div class="card-sub">Aktivitas terbaru seluruh investor</div></div><button class="btn ghost small-btn" data-page="transactions">Lihat semua</button></div>'+transactionTable((data.transactions||[]).slice(0,6))+'</section>';
     }
     function portfolioPage(){
       const allSource=data.positions||[];
@@ -416,8 +423,12 @@
         <div class="muted small portfolio-note">Avg Cost dihitung dari transaksi BUY tanpa broker fee. Unrealized P/L adalah nilai pasar dikurangi total investasi. Profit sharing dihitung per investor: P/L terealisasi + dividen bersih − broker fee; profit positif dibagi 50% untuk investor dan 50% untuk AAI. Jika hasil bersih negatif, tidak ada pembagian profit. Nilai hak bagi hasil ini merupakan kalkulasi, bukan penanda bahwa pembayaran sudah dilakukan. Harga pasar diperbarui otomatis dari Yahoo Finance dan dapat tertunda. ${isAdmin()?'Tampilan saat ini: '+viewTitle+'.':''}</div>`;
     }
     function transactionsPage(){
-      const rows=data.transactions||[];
-      return `<div class="page-head"><div><h2>Transaction Ledger</h2><p>Riwayat order dan biaya transaksi yang tercatat pada portofolio Anda.</p></div>${isAdmin()?'<button class="btn" data-modal="transaction">＋ Catat Transaksi</button>':''}</div>${isAdmin()?`<section class="card">${transactionTable(rows)}</section>`:`<section class="card"><div class="card-head"><div><h3>Transaksi Milik Saya</h3><div class="card-sub">${rows.length} transaksi tercatat pada portofolio Anda.</div></div></div>${transactionTable(rows)}</section>`}`;
+      const admin=isAdmin(),allRows=data.transactions||[];
+      const rows=!admin?allRows: selectedPortfolioInvestor==='all'?allRows:selectedPortfolioInvestor==='shared'?allRows.filter(t=>!t.investor_id):allRows.filter(t=>t.investor_id===selectedPortfolioInvestor);
+      const investor=(data.investors||[]).find(i=>i.id===selectedPortfolioInvestor);
+      const selector=admin?'<div class="toolbar"><label class="muted small">Lihat transaksi:</label><select data-investor-scope-filter><option value="all" '+(selectedPortfolioInvestor==='all'?'selected':'')+'>Semua investor</option><option value="shared" '+(selectedPortfolioInvestor==='shared'?'selected':'')+'>Kepemilikan bersama</option>'+(data.investors||[]).filter(i=>i.role==='investor').map(i=>'<option value="'+esc(i.id)+'" '+(selectedPortfolioInvestor===i.id?'selected':'')+'>'+esc(i.full_name)+'</option>').join('')+'</select></div>':'';
+      const label=admin?(selectedPortfolioInvestor==='all'?'seluruh investor':selectedPortfolioInvestor==='shared'?'kepemilikan bersama':investor?.full_name||'investor terpilih'):'akun Anda';
+      return '<div class="page-head"><div><h2>Transaction Ledger</h2><p>Riwayat pembelian, penjualan, biaya transaksi, dan hasil realisasi untuk '+esc(label)+'.</p></div><div class="toolbar">'+selector+(admin?'<button class="btn" data-modal="transaction">＋ Catat Transaksi</button>':'')+'</div></div><section class="card"><div class="card-head"><div><h3>'+ (admin?'Riwayat Transaksi':'Transaksi Milik Saya')+'</h3><div class="card-sub">'+rows.length+' transaksi tercatat.</div></div></div>'+transactionTable(rows)+'</section>';
     }
     function investorTable(){
       const rows=(data.investors||[]).filter(x=>x.role==='investor');if(!rows.length)return `<div class="table-empty">Belum ada investor terdaftar.</div>`;
@@ -446,7 +457,7 @@
     function applyTheme(theme){const chosen=theme==='light'?'light':'dark';document.documentElement.dataset.theme=chosen;try{localStorage.setItem('aai-theme',chosen)}catch(e){}}
     applyTheme(getTheme());
     function renderApp(){
-      const navItems=[...(isAdmin()?[['overview','◫','Overview']]:[]),['portfolio','◈','Portfolio'],['transactions','⇄','Transactions'],['dividends','＄','Dividends'],...(isAdmin()?[['investors','♙','Investors']]:[]),['distributions','％','Profit Sharing'],['documents','▤','Documents'],['profile','○','My Account']];
+      const navItems=[['overview','◫','Overview'],['portfolio','◈','Portfolio'],['transactions','⇄','Transactions'],['dividends','＄','Dividends'],...(isAdmin()?[['investors','♙','Investors']]:[]),['distributions','％','Profit Sharing'],['documents','▤','Documents'],['profile','○','My Account']];
       if(!navItems.some(x=>x[0]===activePage))activePage=isAdmin()?'overview':'portfolio';
       const pageContent=({overview:overviewPage,portfolio:portfolioPage,transactions:transactionsPage,dividends:dividendsPage,investors:investorsPage,distributions:distributionPage,documents:documentsPage,profile:profilePage})[activePage]();
       root.innerHTML=`<div class="app"><aside class="sidebar"><div class="side-brand"><div class="brand-mark">AAI</div><div><strong>ADHINATHA AMANAH</strong><span>PRIVATE INVESTMENT OFFICE</span></div></div><button type="button" class="menu-toggle" id="menu-toggle" aria-expanded="false" aria-controls="side-menu" aria-label="Buka menu navigasi"><span class="bars" aria-hidden="true"></span><span>Menu</span></button><div class="nav-wrap" id="side-menu"><div class="nav-label">WORKSPACE</div><nav class="nav">${navItems.map(([id,ico,label])=>`<button data-page="${id}" class="${activePage===id?'active':''}"><span class="nav-icon">${ico}</span>${label}</button>`).join('')}</nav></div><div class="side-bottom"><div class="user-chip"><div class="avatar">${initials(profile.full_name)}</div><div style="min-width:0"><strong>${esc(profile.full_name)}</strong><small>${isAdmin()?'Administrator':'Investor account'}</small></div></div><button class="btn ghost small-btn" style="width:100%" id="signout">Keluar dari portal</button></div></aside><main class="main"><header class="topbar"><div><div class="breadcrumb">AAI / ${titleMap[activePage]}</div><h1>${titleMap[activePage]}</h1></div><div class="top-actions">${'<button type="button" class="btn ghost small-btn theme-toggle" id="theme-toggle" aria-label="Ganti ke mode terang" title="Ganti tema">☀️ <span>Terang</span></button>'}${!isAdmin()?'<button class="btn ghost small-btn" id="print-statement">Cetak ringkasan</button>':''}<span class="status-pill">● SECURE SESSION</span><span class="date-pill">${new Date().toLocaleDateString('id-ID',{day:'2-digit',month:'long',year:'numeric'})}</span></div></header><div id="page-content">${pageContent}</div></main></div>`;
@@ -455,7 +466,7 @@
       syncThemeButton();
       themeBtn.addEventListener('click',()=>{applyTheme(document.documentElement.dataset.theme==='light'?'dark':'light');syncThemeButton()});
       root.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',()=>{activePage=b.dataset.page;renderApp()}));
-      root.querySelector('#portfolio-investor-filter')?.addEventListener('change',e=>{selectedPortfolioInvestor=e.target.value;renderApp()});
+      root.querySelectorAll('[data-investor-scope-filter]').forEach(el=>el.addEventListener('change',e=>{selectedPortfolioInvestor=e.target.value;renderApp()}));
       const sidebar=root.querySelector('.sidebar'),menuBtn=root.querySelector('#menu-toggle');
       const setMenu=open=>{sidebar.classList.toggle('menu-open',open);menuBtn.setAttribute('aria-expanded',String(open));menuBtn.setAttribute('aria-label',open?'Tutup menu navigasi':'Buka menu navigasi')};
       menuBtn.addEventListener('click',()=>setMenu(!sidebar.classList.contains('menu-open')));
