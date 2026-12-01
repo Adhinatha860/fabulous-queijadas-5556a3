@@ -238,6 +238,7 @@
       const allocated=(data.allocations||[]).reduce((s,a)=>s+Number(a.amount_idr||0),0);
       return {capital,value,invested,unrealized,realized,fees,allocated,activeInvestors,pricedCount:pricedPositions.length,unpricedCount};
     }
+    const pctFmt=value=>new Intl.NumberFormat('id-ID',{minimumFractionDigits:2,maximumFractionDigits:2}).format(value)+'%';
     const metric=(label,value,foot,icon='◈',tone='')=>`<div class="metric"><div class="metric-top"><span>${label}</span><span class="metric-icon">${icon}</span></div><div class="metric-value ${tone}">${value}</div><div class="metric-foot">${foot}</div></div>`;
     function chartSvg(){
       const rows=data.snapshots||[];if(rows.length<2)return `<div style="height:210px;display:grid;place-items:center;color:#7f91a7;font-size:11px;text-align:center">Belum ada riwayat pertumbuhan aset.<br>Catat nilai portofolio secara berkala untuk membentuk grafik pertumbuhan.</div>`;
@@ -346,7 +347,6 @@
       const priced=prepared.filter(p=>p._hasPrice);
       const totalValue=priced.reduce((sum,p)=>sum+p._marketValue,0);
       const totalPl=priced.length===prepared.length?totalValue-totalInvested:null;
-      const pctFmt=value=>new Intl.NumberFormat('id-ID',{minimumFractionDigits:2,maximumFractionDigits:2}).format(value)+'%';
       const totalPlPct=totalPl!==null&&totalInvested>0?totalPl/totalInvested*100:null;
       const filter=isAdmin()?'<div class="toolbar"><label for="portfolio-investor-filter" class="muted small">Lihat portofolio:</label><select id="portfolio-investor-filter"><option value="all" '+(selectedPortfolioInvestor==='all'?'selected':'')+'>Semua investor</option><option value="shared" '+(selectedPortfolioInvestor==='shared'?'selected':'')+'>Kepemilikan bersama</option>'+investors.map(x=>'<option value="'+esc(x.id)+'" '+(selectedPortfolioInvestor===x.id?'selected':'')+'>'+esc(x.full_name)+(x.investor_code?' · '+esc(x.investor_code):'')+'</option>').join('')+'</select></div>':'';
       const viewTitle=selected?esc(selected.full_name):selectedPortfolioInvestor==='shared'?'Kepemilikan bersama':'seluruh investor';
