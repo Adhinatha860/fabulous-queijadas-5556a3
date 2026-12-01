@@ -361,11 +361,16 @@
       const totalValue=priced.reduce((sum,p)=>sum+p._marketValue,0);
       const totalPl=priced.length===prepared.length?totalValue-totalInvested:null;
       const totalPlPct=totalPl!==null&&totalInvested>0?totalPl/totalInvested*100:null;
-      const totalAssets=totalValue+cashBalance;
       const snapshotRows=(data.snapshots||[]).filter(x=>isAdmin()?(selectedPortfolioInvestor==='all'?!x.investor_id:selectedPortfolioInvestor==='shared'?false:x.investor_id===selectedPortfolioInvestor):x.investor_id===profile?.id);
       // Cash tidak menggabungkan transaksi yang tidak memiliki atribusi investor.
       const cashInvestorId=isAdmin()?selectedPortfolioInvestor:profile?.id;
       const cashBalance=cashInvestorId==='shared'?0:cashBalanceFor(cashInvestorId);
+      const totalAssets=totalValue+cashBalance;
+      const capitalRows=(data.capital||[]).filter(c=>isAdmin()?(selectedPortfolioInvestor==='all'?!!c.investor_id:selectedPortfolioInvestor==='shared'?!c.investor_id:c.investor_id===selectedPortfolioInvestor):c.investor_id===profile?.id).sort((a,b)=>String(b.movement_date||'').localeCompare(String(a.movement_date||'')));
+      const capitalTotal=capitalRows.filter(c=>c.movement_type==='deposit').reduce((sum,c)=>sum+Number(c.amount_idr||0),0);
+      const investorNames=new Map((data.investors||[]).map(inv=>[inv.id,inv.full_name]));
+      const showCapitalInvestor=isAdmin()&&selectedPortfolioInvestor==='all';
+      const capitalRowsHtml=capitalRows.map(c=>'<tr>'+(showCapitalInvestor?'<td>'+esc(investorNames.get(c.investor_id)||'Investor')+'</td>':'')+'<td>'+dateFmt(c.movement_date)+'</td><td><span class="tag success">Top Up</span></td><td class="num">'+money(c.amount_idr)+'</td><td>'+esc(c.reference_no||'—')+'</td><td>'+esc(c.notes||'—')+'</td></tr>').join('');
       // Perhitungan profit sharing berdasarkan hasil terealisasi tiap investor.
       // P/L transaksi disimpan bruto; seluruh broker fee dan dividen bersih diperhitungkan di sini.
       const profitInvestorId=isAdmin()?selectedPortfolioInvestor:profile?.id;
@@ -393,6 +398,7 @@
           ${metric('Hak AAI (50%)',money(aaiProfitShare),'Porsi AAI dari profit positif','◆','gold')}
         </div>
         <section class="card portfolio-growth"><div class="card-head"><div><h3>Pertumbuhan Aset</h3><div class="card-sub">Riwayat total aset termasuk saldo cash · ${snapshotRows.length} titik data</div></div></div><div class="chart-area">${chartSvg(snapshotRows)}</div><div class="muted small" style="margin-top:8px">Grafik berdasarkan snapshot aktual yang dicatat Admin. Grafik investor hanya menampilkan data portofolio miliknya.</div></section>
+        <section class="card portfolio-capital"><div class="card-head"><div><div><h3>Riwayat Top Up</h3><div class="card-sub">Tanggal dan nominal setoran modal ${showCapitalInvestor?'seluruh investor':'investor terpilih'}</div></div></div><div class="toolbar"><span class="tag draft">${capitalRows.length} SETORAN</span><strong>Total Top Up: ${money(capitalTotal)}</strong></div><div class="table-wrap"><table><thead><tr>${showCapitalInvestor?'<th>INVESTOR</th>':''}<th>TANGGAL</th><th>JENIS</th><th>NOMINAL</th><th>REFERENSI</th><th>CATATAN</th></tr></thead><tbody>${capitalRowsHtml||'<tr><td colspan="'+(showCapitalInvestor?6:5)+'" class="table-empty">Belum ada riwayat top up.</td></tr>'}</tbody></table></div></section>
         <div class="portfolio-list">
           ${prepared.length?prepared.map(p=>`<section class="card portfolio-item">
             <div class="portfolio-item-head"><div><div class="portfolio-symbol">${esc(p.symbol)} <span>${marketTag(p.market)}</span></div><div class="subsymbol">${esc(p.asset_name||'')}${isAdmin()&&p._members.length>1?' · '+p._members.length+' kepemilikan digabung':''}</div></div></div>
