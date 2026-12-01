@@ -34,7 +34,23 @@
     .portfolio-values strong{font-size:13px;font-weight:700;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
     .portfolio-item-foot{border-top:1px solid #263950;margin-top:12px;padding-top:9px;color:var(--muted);font-size:10px}
     .portfolio-note{margin-top:12px;line-height:1.6}
-    .overview-metrics{grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:16px}.overview-main,.overview-panels,.overview-section{margin-bottom:16px}
+    .summary-groups{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(280px,.85fr);gap:15px;margin:0 0 16px}
+    .summary-group{padding:17px 18px;border:1px solid #30445b;border-radius:15px;background:linear-gradient(145deg,#17283d,#111d2c);box-shadow:0 8px 24px #00000012;min-width:0}
+    .summary-group.asset-group{border-color:#675637;background:linear-gradient(145deg,#292a26,#172536 85%)}
+    .summary-group-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:13px}
+    .summary-group-head strong{display:block;font:800 12px Manrope;letter-spacing:.3px;color:#e9d9b8}
+    .summary-group-head span{display:block;color:var(--muted);font-size:10px;margin-top:4px}
+    .summary-primary{font:800 clamp(19px,2vw,27px) Manrope;letter-spacing:-.7px;color:#f2dfbd;text-align:right;overflow-wrap:anywhere}
+    .summary-submetrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+    .summary-submetrics .metric{min-height:88px;padding:12px 14px;background:rgba(8,17,28,.28);box-shadow:none}
+    .summary-submetrics .metric-value{font-size:clamp(16px,1.5vw,21px);margin:8px 0 4px}
+    .capital-group .summary-submetrics{grid-template-columns:1fr}
+    @media(max-width:760px){.summary-groups{grid-template-columns:1fr}.summary-primary{font-size:21px}.summary-submetrics{gap:8px}.summary-group{padding:14px}}
+    html[data-theme="light"] .summary-group{background:linear-gradient(145deg,#fff,#f3f6fa);border-color:#dce3eb}
+    html[data-theme="light"] .summary-group.asset-group{background:linear-gradient(145deg,#fffaf0,#f3f6fa);border-color:#e5d6b7}
+    html[data-theme="light"] .summary-group-head strong,html[data-theme="light"] .summary-primary{color:#755a2d}
+    html[data-theme="light"] .summary-submetrics .metric{background:#ffffffb8;border-color:#e3e8ef}
+    .overview-metrics{grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:16px}.overview-main,.overview-panels,.overview-section{margin-bottom:16px}
     .alert-list{display:grid;gap:8px}.alert-item{display:flex;align-items:center;gap:10px;padding:10px;border:1px solid #68512e;background:#2b261d;border-radius:10px;font-size:11px;color:#e8d6b6}.alert-mark{width:20px;height:20px;flex:0 0 20px;border-radius:50%;display:grid;place-items:center;background:#47371f;color:#f0cd8a;font-weight:800}.alert-item.success{border-color:#315b49;background:#152b25;color:#b8e7cc}.alert-item.success .alert-mark{background:#1e4737;color:#9ae0ba}
     .profit-monitor{display:grid;gap:10px}.profit-monitor>div{display:flex;justify-content:space-between;gap:10px;padding-bottom:9px;border-bottom:1px solid #263950}.profit-monitor>div:last-child{border:0;padding:0}.profit-monitor span{font-size:11px;color:var(--muted)}.profit-monitor strong{font:800 14px Manrope}
     html[data-theme="light"] .alert-item{background:#fff8e9;border-color:#e8d3a9;color:#735a2b}html[data-theme="light"] .alert-item.success{background:#eef8f2;border-color:#cce5d6;color:#286548}html[data-theme="light"] .profit-monitor>div{border-color:#e4e9ef}
@@ -326,19 +342,14 @@
       const dividendNet=dividends.reduce((v,d)=>v+Number(d.net_amount_idr||0),0);
       const cash=cashBalanceFor(investorId),totalAssets=marketValue+cash,netProfit=realized+dividendNet-fees,distributable=Math.max(0,netProfit);
       const netCapital=capital.reduce((v,c)=>v+(c.movement_type==='deposit'?1:-1)*Number(c.amount_idr||0),0);
+      const topUpTotal=capital.filter(c=>c.movement_type==='deposit').reduce((v,c)=>v+Number(c.amount_idr||0),0);
       const pct=invested>0?unrealized/invested*100:null;
       const investor=(data.investors||[]).find(i=>i.id===investorId);
       const scopeName=shared?'Kepemilikan bersama':investor?.full_name||'Portofolio saya';
-      const metrics=[
-        metric('Total Aset',money(totalAssets),'Nilai pasar aset + saldo cash','◈'),
-        metric('Modal Bersih',money(netCapital),'Setoran dikurangi penarikan','◉'),
-        metric('Nilai Pasar',money(marketValue),priced.length+' posisi memiliki harga','◈'),
-        metric('Saldo Cash',money(cash),'Kas setelah setoran, transaksi, dan dividen','▣',cash<0?'negative':''),
-        metric('Unrealized P/L',money(unrealized),pct===null?'Persentase belum tersedia':pctFmt(pct)+' dari invested cost','⌁',unrealized>=0?'positive':'negative'),
-        metric('Realized P/L Bersih',money(netProfit),'P/L jual + dividen bersih − broker fee','◉',netProfit>=0?'positive':'negative'),
-        metric('Hak Investor (50%)',money(distributable*.5),'Estimasi porsi investor dari profit positif','♙','positive'),
-        metric('Hak AAI (50%)',money(distributable*.5),'Estimasi porsi AAI dari profit positif','◆','gold')
-      ].join('');
+      const metrics='<div class="summary-groups">'+
+        '<section class="summary-group asset-group"><div class="summary-group-head"><div><strong>Total Aset</strong><span>Nilai seluruh aset yang dikelola</span></div><div class="summary-primary">'+money(totalAssets)+'</div></div><div class="summary-submetrics">'+metric('Nilai Pasar',money(marketValue),priced.length+' posisi memiliki harga','◈')+metric('Sisa Cash',money(cash),'Kas tersedia setelah aktivitas portofolio','▣',cash<0?'negative':'')+'</div></section>'+
+        '<section class="summary-group capital-group"><div class="summary-group-head"><div><strong>Modal Bersih</strong><span>Setoran dikurangi penarikan</span></div><div class="summary-primary">'+money(netCapital)+'</div></div><div class="summary-submetrics">'+metric('Total Top Up',money(topUpTotal),'Akumulasi seluruh setoran','＋')+'</div></section></div>'+
+        '<div class="grid metrics overview-metrics">'+metric('Unrealized P/L',money(unrealized),pct===null?'Persentase belum tersedia':pctFmt(pct)+' dari invested cost','⌁',unrealized>=0?'positive':'negative')+metric('Realized P/L Bersih',money(netProfit),'P/L jual + dividen bersih − broker fee','◉',netProfit>=0?'positive':'negative')+metric('Hak Investor (50%)',money(distributable*.5),'Estimasi porsi investor dari profit positif','♙','positive')+metric('Hak AAI (50%)',money(distributable*.5),'Estimasi porsi AAI dari profit positif','◆','gold')+'</div>';
       const marketRows=[{k:'IDX',n:'Saham Indonesia'},{k:'US',n:'Saham Amerika'},{k:'CRYPTO',n:'Aset Kripto'}].map(m=>{
         const ps=positions.filter(p=>p.market===m.k),v=ps.filter(p=>Number(p.market_price)>0).reduce((a,p)=>a+Number(p.quantity)*Number(p.market_price)*Number(p.fx_to_idr||1),0);
         const pl=ps.filter(p=>Number(p.market_price)>0).reduce((a,p)=>a+(Number(p.market_price)-Number(p.average_cost))*Number(p.quantity)*Number(p.fx_to_idr||1),0);
@@ -347,7 +358,7 @@
       const recent=transactions.slice(0,8);
       const filter=admin?'<div class="toolbar"><label class="muted small">Lihat Overview:</label><select data-investor-scope-filter><option value="all">Semua investor</option><option value="shared" '+(shared?'selected':'')+'>Kepemilikan bersama</option>'+ (data.investors||[]).filter(i=>i.role==='investor').map(i=>'<option value="'+esc(i.id)+'" '+(i.id===investorId?'selected':'')+'>'+esc(i.full_name)+'</option>').join('')+'</select></div>':'';
       return '<div class="page-head"><div><h2>Ringkasan '+esc(scopeName)+'</h2><p>Overview menampilkan kondisi dan kinerja investasi secara ringkas.</p></div>'+filter+'</div>'+
-        '<div class="grid metrics overview-metrics">'+metrics+'</div>'+
+        metrics+
         '<div class="grid columns overview-main"><section class="card"><div class="card-head"><div><h3>Asset Growth</h3><div class="card-sub">Perkembangan total aset berdasarkan snapshot</div></div><span class="tag draft">'+snapshots.length+' TITIK DATA</span></div><div class="chart-area">'+chartSvg(snapshots)+'</div></section><section class="card"><div class="card-head"><div><h3>Ringkasan Portofolio</h3><div class="card-sub">Nilai pasar per instrumen</div></div></div><div class="table-wrap"><table><thead><tr><th>PASAR</th><th>NILAI PASAR</th><th>POSISI</th><th>UNREALIZED P/L</th></tr></thead><tbody>'+marketRows+'</tbody></table></div><p class="muted small">Rincian kuantitas, average cost, dan harga tiap aset tersedia di menu Portfolio.</p></section></div>'+
         '<section class="card overview-section"><div class="card-head"><div><h3>Transaksi Terbaru</h3><div class="card-sub">Aktivitas terakhir pada '+esc(scopeName)+'</div></div><button class="btn ghost small-btn" data-page="transactions">Lihat semua transaksi</button></div>'+transactionTable(recent)+'</section>';
     }
