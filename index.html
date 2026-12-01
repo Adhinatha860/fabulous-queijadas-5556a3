@@ -326,16 +326,33 @@
       const items=(rows||[]).slice().sort((a,b)=>String(b.trade_date||'').localeCompare(String(a.trade_date||''))||String(b.created_at||'').localeCompare(String(a.created_at||'')));
       if(!items.length)return '<div class="table-empty">Belum ada transaksi yang tercatat.</div>';
       const admin=isAdmin();
-      return '<div class="table-wrap"><table><thead><tr><th>TANGGAL</th>'+(admin?'<th>INVESTOR</th>':'')+'<th>ASET</th><th>AKTIVITAS</th><th>QTY</th><th>HARGA</th><th>REALIZED P/L</th></tr></thead><tbody>'+
+      const localNum=n=>new Intl.NumberFormat('id-ID',{maximumFractionDigits:8}).format(Number(n||0));
+      const localMoney=n=>money(Number(n||0));
+      return '<div class="table-wrap"><table class="transaction-ledger-table"><thead><tr>'+
+        '<th>TANGGAL</th>'+(admin?'<th>INVESTOR</th>':'')+
+        '<th>PASAR</th><th>ASET</th><th>AKTIVITAS</th><th>KUANTITAS</th>'+
+        '<th>HARGA / UNIT</th><th>MATA UANG</th><th>KURS KE IDR</th>'+
+        '<th>NILAI TRANSAKSI</th><th>BROKER FEE</th><th>REALIZED P/L</th><th>CATATAN</th>'+
+        (admin?'<th>AKSI</th>':'')+'</tr></thead><tbody>'+
         items.map(t=>{
           const investor=(data.investors||[]).find(i=>i.id===t.investor_id);
           const buy=t.side==='BUY';
           const qty=Number(t.quantity||0),price=Number(t.unit_price||0);
-          const pnl=Number(t.realized_pnl_idr||0);
-          return '<tr><td>'+dateFmt(t.trade_date)+'</td>'+(admin?'<td>'+esc(investor?.full_name||(t.investor_id?'Investor':'Bersama'))+'</td>':'')+
-            '<td><div class="symbol">'+esc(t.symbol||'—')+'</div><div class="subsymbol">'+marketTag(t.market)+(t.asset_name?' · '+esc(t.asset_name):'')+'</div></td>'+
-            '<td><span class="tag '+(buy?'buy':'sell')+'">'+(buy?'BELI':'JUAL')+'</span></td><td>'+num(qty)+'</td><td>'+money(price*(Number(t.fx_to_idr)||1))+'</td>'+
-            '<td class="'+(pnl>=0?'positive':'negative')+'">'+(buy?'—':money(pnl))+'</td></tr>';
+          const fx=Number(t.fx_to_idr||1),gross=qty*price*fx;
+          const fee=Number(t.broker_fee_idr||0),pnl=Number(t.realized_pnl_idr||0);
+          const currency=esc(t.currency|| (t.market==='IDX'?'IDR':t.market==='US'?'USD':'USDT'));
+          return '<tr><td>'+dateFmt(t.trade_date)+'</td>'+
+            (admin?'<td>'+esc(investor?.full_name||(t.investor_id?'Investor':'Bersama'))+'</td>':'')+
+            '<td>'+marketTag(t.market)+'</td>'+
+            '<td><div class="symbol">'+esc(t.symbol||'—')+'</div><div class="subsymbol">'+esc(t.asset_name||'')+'</div></td>'+
+            '<td><span class="tag '+(buy?'buy':'sell')+'">'+(buy?'BELI':'JUAL')+'</span></td>'+
+            '<td>'+localNum(qty)+'</td><td>'+localNum(price)+'</td><td>'+currency+'</td>'+
+            '<td>'+(t.market==='IDX'?'—':localNum(fx))+'</td>'+
+            '<td>'+localMoney(gross)+'</td><td>'+localMoney(fee)+'</td>'+
+            '<td class="'+(pnl>=0?'positive':'negative')+'">'+(buy?'—':localMoney(pnl))+'</td>'+
+            '<td>'+esc(t.notes||'—')+'</td>'+
+            (admin?'<td><div class="toolbar"><button class="btn ghost small-btn" data-transaction-edit="'+esc(t.id)+'">Edit</button><button class="btn ghost small-btn" data-transaction-delete="'+esc(t.id)+'">Hapus</button></div></td>':'')+
+            '</tr>';
         }).join('')+'</tbody></table></div>';
     }
     function scopedOverviewPage(investorId){
