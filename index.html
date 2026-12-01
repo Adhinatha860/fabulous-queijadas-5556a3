@@ -38,7 +38,7 @@
     .summary-group{padding:17px 18px;border:1px solid #30445b;border-radius:15px;background:linear-gradient(145deg,#17283d,#111d2c);box-shadow:0 8px 24px #00000012;min-width:0}
     .summary-group.asset-group{border-color:#675637;background:linear-gradient(145deg,#292a26,#172536 85%)}
     .summary-group-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:13px}
-    .summary-group-head strong{display:block;font:800 12px Manrope;letter-spacing:.3px;color:#e9d9b8}
+    .summary-group-head strong{display:block;font:800 12px Manrope;letter-spacing:.3px;color:#e9d9b8}.summary-group-head strong{white-space:nowrap}.summary-group-head{min-width:0}
     .summary-group-head span{display:block;color:var(--muted);font-size:10px;margin-top:4px}
     .summary-primary{font:800 clamp(19px,2vw,27px) Manrope;letter-spacing:-.7px;color:#f2dfbd;text-align:right;overflow-wrap:anywhere}
     .summary-submetrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
@@ -55,7 +55,7 @@
     html[data-theme="light"] .summary-submetrics .metric{background:#ffffffb8;border-color:#e3e8ef}
     .overview-metrics{grid-template-columns:repeat(4,minmax(0,1fr));margin:0 0 16px}.overview-main,.overview-panels,.overview-section{margin-bottom:16px}
     .overview-main,.overview-panels{align-items:stretch}.overview-main>.card,.overview-panels>.card,.overview-section{min-width:0}
-    .summary-groups{align-items:stretch}.summary-group{display:flex;flex-direction:column;justify-content:space-between;min-width:0}
+    .summary-groups{align-items:start}.summary-group{display:flex;flex-direction:column;justify-content:flex-start;min-width:0;align-self:start}.summary-group.asset-group{height:fit-content;min-height:0}.summary-group.capital-group{height:auto}
     .summary-group-head{align-items:flex-start}.summary-primary{max-width:60%;line-height:1.2}
     .overview-section .card-head{align-items:center}
     @media(max-width:760px){.overview-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.overview-main,.overview-panels{gap:10px}.summary-primary{max-width:65%;overflow-wrap:anywhere}}
