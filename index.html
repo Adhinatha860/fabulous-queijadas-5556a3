@@ -159,6 +159,7 @@
     const root = document.getElementById('root');
     const modalRoot = document.getElementById('modal-root');
     let currentUser=null, profile=null, data={}, activePage='overview', authMode='login', busy=false, selectedPortfolioInvestor='all';
+    let marketPriceRefreshTimer=null, marketPriceRefreshBusy=false;
     const money = n => new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:0}).format(Number(n||0));
     const num = n => new Intl.NumberFormat('id-ID',{maximumFractionDigits:4}).format(Number(n||0));
     const dateFmt = v => v ? new Date(v+'T00:00:00').toLocaleDateString('id-ID',{day:'2-digit',month:'short',year:'numeric'}) : '—';
@@ -200,6 +201,22 @@
           if(res.session){await supabase.auth.signOut()};renderAuth('Pendaftaran berhasil. Akun menunggu aktivasi admin. Untuk admin pertama, aktifkan role melalui SQL setup di README aplikasi.');
         }else{const {error}=await supabase.auth.resetPasswordForEmail(email,{redirectTo:location.origin});if(error)throw error;renderAuth('Tautan reset password telah diminta. Periksa email Anda.');}
       }catch(err){renderAuth(err.message||'Terjadi kesalahan autentikasi.',true)}finally{busy=false;}
+    }
+    function stopMarketPriceAutoRefresh(){
+      if(marketPriceRefreshTimer!==null){clearInterval(marketPriceRefreshTimer);marketPriceRefreshTimer=null;}
+      marketPriceRefreshBusy=false;
+    }
+    function startMarketPriceAutoRefresh(){
+      stopMarketPriceAutoRefresh();
+      if(!currentUser)return;
+      // Refresh cached market-price rows from Supabase; Yahoo sync itself remains server-side.
+      marketPriceRefreshTimer=setInterval(async()=>{
+        if(!currentUser||marketPriceRefreshBusy)return;
+        marketPriceRefreshBusy=true;
+        try{await loadData();if(currentUser)renderApp();}
+        catch(err){console.warn('Auto refresh harga pasar gagal:',err);}
+        finally{marketPriceRefreshBusy=false;}
+      },5*60*1000);
     }
     async function refreshApp(){
       const {data:s}=await supabase.auth.getSession(); currentUser=s.session?.user||null;
