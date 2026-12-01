@@ -18,6 +18,9 @@
 
     /* Portfolio: compact, readable asset cards */
     .portfolio-metrics{grid-template-columns:repeat(4,minmax(0,1fr));margin:0 0 14px}
+    .portfolio-metrics .metric-value{font-size:clamp(15px,1.5vw,20px)}
+    @media(min-width:1081px){.portfolio-metrics{grid-template-columns:repeat(4,minmax(0,1fr))}}
+    @media(max-width:1080px){.portfolio-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
     .portfolio-metrics .metric{min-height:108px;padding:15px 17px}
     .portfolio-metrics .metric-value{font-size:20px;margin:9px 0 4px}
     .portfolio-list{display:grid;gap:10px}
@@ -362,6 +365,18 @@
       const cashDividends=(data.dividends||[]).filter(d=>cashInvestorId==='all'?!!d.investor_id:cashInvestorId==='shared'?false:d.investor_id===cashInvestorId)
         .reduce((sum,d)=>sum+Number(d.net_amount_idr||0),0);
       const cashBalance=cashCapital+cashTradeFlow+cashDividends;
+      // Perhitungan profit sharing berdasarkan hasil terealisasi tiap investor.
+      // P/L transaksi disimpan bruto; seluruh broker fee dan dividen bersih diperhitungkan di sini.
+      const profitInvestorId=isAdmin()?selectedPortfolioInvestor:profile?.id;
+      const profitTransactions=(data.transactions||[]).filter(t=>profitInvestorId==='all'?!!t.investor_id:profitInvestorId==='shared'?false:t.investor_id===profitInvestorId);
+      const realizedGross=profitTransactions.reduce((sum,t)=>sum+Number(t.realized_pnl_idr||0),0);
+      const realizedFees=profitTransactions.reduce((sum,t)=>sum+Number(t.broker_fee_idr||0),0);
+      const profitDividends=(data.dividends||[]).filter(d=>profitInvestorId==='all'?!!d.investor_id:profitInvestorId==='shared'?false:d.investor_id===profitInvestorId)
+        .reduce((sum,d)=>sum+Number(d.net_amount_idr||0),0);
+      const netRealizedProfit=realizedGross+profitDividends-realizedFees;
+      const distributableProfit=Math.max(0,netRealizedProfit);
+      const investorProfitShare=distributableProfit*0.5;
+      const aaiProfitShare=distributableProfit*0.5;
       const filter=isAdmin()?'<div class="toolbar"><label for="portfolio-investor-filter" class="muted small">Lihat portofolio:</label><select id="portfolio-investor-filter"><option value="all" '+(selectedPortfolioInvestor==='all'?'selected':'')+'>Semua investor</option><option value="shared" '+(selectedPortfolioInvestor==='shared'?'selected':'')+'>Kepemilikan bersama</option>'+investors.map(x=>'<option value="'+esc(x.id)+'" '+(selectedPortfolioInvestor===x.id?'selected':'')+'>'+esc(x.full_name)+(x.investor_code?' · '+esc(x.investor_code):'')+'</option>').join('')+'</select></div>':'';
       const viewTitle=selected?esc(selected.full_name):selectedPortfolioInvestor==='shared'?'Kepemilikan bersama':'seluruh investor';
       return `<div class="page-head"><div><h2>Portofolio</h2><p>${isAdmin()?'Lihat kepemilikan gabungan atau pilih investor untuk memeriksa portofolio masing-masing.':'Ringkasan aset dari transaksi akun Anda.'}</p></div>${filter}</div>
@@ -370,6 +385,10 @@
           ${metric('Saldo Cash',money(cashBalance),'Setoran − penarikan − pembelian + penjualan + dividen bersih','▣',cashBalance<0?'negative':'')}
           ${metric('Total Diinvestasikan',money(totalInvested),'Akumulasi modal pada posisi aktif','↗')}
           ${metric('Unrealized P/L',totalPl===null?'—':money(totalPl),totalPl===null?'Lengkapi harga pasar seluruh aset':(totalPlPct===null?'':pctFmt(totalPlPct)+' dari total investasi'),'⌁',totalPl===null?'':totalPl>=0?'positive':'negative')}
+          ${metric('Realized P/L (Bruto)',money(realizedGross),'Laba/rugi transaksi jual yang sudah terealisasi','◉',realizedGross>=0?'positive':'negative')}
+          ${metric('Profit Bersih untuk Dibagi',money(netRealizedProfit),'P/L terealisasi + dividen bersih − broker fee','％',netRealizedProfit>=0?'positive':'negative')}
+          ${metric('Hak Investor (50%)',money(investorProfitShare),'Porsi investor dari profit positif','♙','positive')}
+          ${metric('Hak AAI (50%)',money(aaiProfitShare),'Porsi AAI dari profit positif','◆','gold')}
         </div>
         <div class="portfolio-list">
           ${prepared.length?prepared.map(p=>`<section class="card portfolio-item">
@@ -385,7 +404,7 @@
             <div class="portfolio-item-foot"><span>Update harga: ${p.valuation_date?dateFmt(p.valuation_date):'Belum tersedia'}</span>${p.price_source?'<span>Sumber: '+esc(p.price_source)+(p.price_source==='Yahoo Finance'?' · data tertunda':'')+'</span>':''}${p.price_quote_timestamp?'<span>Waktu quote: '+new Date(p.price_quote_timestamp).toLocaleString('id-ID',{timeZone:'Asia/Jakarta',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})+' WIB</span>':''}</div>
           </section>`).join(''):'<section class="card table-empty">'+(selected?'Belum ada posisi aktif untuk investor ini.':selectedPortfolioInvestor==='shared'?'Belum ada posisi kepemilikan bersama.':'Belum ada posisi aktif. Catat transaksi BUY pada menu Transaksi.')+'</section>'}
         </div>
-        <div class="muted small portfolio-note">Avg Cost dihitung dari transaksi BUY tanpa broker fee. Unrealized P/L adalah nilai pasar dikurangi total investasi. Harga pasar saham BEI, saham AS, dan kripto diperbarui otomatis dari Yahoo Finance. Data dapat tertunda; harga transaksi dan Avg Cost tidak berubah. ${isAdmin()?'Tampilan saat ini: '+viewTitle+'.':''}</div>`;
+        <div class="muted small portfolio-note">Avg Cost dihitung dari transaksi BUY tanpa broker fee. Unrealized P/L adalah nilai pasar dikurangi total investasi. Profit sharing dihitung per investor: P/L terealisasi + dividen bersih − broker fee; profit positif dibagi 50% untuk investor dan 50% untuk AAI. Jika hasil bersih negatif, tidak ada pembagian profit. Nilai hak bagi hasil ini merupakan kalkulasi, bukan penanda bahwa pembayaran sudah dilakukan. Harga pasar diperbarui otomatis dari Yahoo Finance dan dapat tertunda. ${isAdmin()?'Tampilan saat ini: '+viewTitle+'.':''}</div>`;
     }
     function transactionsPage(){
       const rows=data.transactions||[];
