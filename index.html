@@ -435,6 +435,7 @@
       const totalAssets=totalValue+cashBalance;
       const capitalRows=(data.capital||[]).filter(c=>isAdmin()?(selectedPortfolioInvestor==='all'?!!c.investor_id:selectedPortfolioInvestor==='shared'?!c.investor_id:c.investor_id===selectedPortfolioInvestor):c.investor_id===profile?.id).sort((a,b)=>String(b.movement_date||'').localeCompare(String(a.movement_date||'')));
       const capitalTotal=capitalRows.filter(c=>c.movement_type==='deposit').reduce((sum,c)=>sum+Number(c.amount_idr||0),0);
+      const netCapitalPortfolio=capitalRows.reduce((sum,c)=>sum+(c.movement_type==='deposit'?1:-1)*Number(c.amount_idr||0),0);
       const investorNames=new Map((data.investors||[]).map(inv=>[inv.id,inv.full_name]));
       const showCapitalInvestor=isAdmin()&&selectedPortfolioInvestor==='all';
       const capitalRowsHtml=capitalRows.map(c=>'<tr>'+(showCapitalInvestor?'<td>'+esc(investorNames.get(c.investor_id)||'Investor')+'</td>':'')+'<td>'+dateFmt(c.movement_date)+'</td><td><span class="tag success">Top Up</span></td><td class="num">'+money(c.amount_idr)+'</td><td>'+esc(c.reference_no||'—')+'</td><td>'+esc(c.notes||'—')+'</td></tr>').join('');
@@ -453,18 +454,18 @@
       const filter=isAdmin()?'<div class="toolbar"><label for="portfolio-investor-filter" class="muted small">Lihat portofolio:</label><select id="portfolio-investor-filter" data-investor-scope-filter><option value="all" '+(selectedPortfolioInvestor==='all'?'selected':'')+'>Semua investor</option><option value="shared" '+(selectedPortfolioInvestor==='shared'?'selected':'')+'>Kepemilikan bersama</option>'+investors.map(x=>'<option value="'+esc(x.id)+'" '+(selectedPortfolioInvestor===x.id?'selected':'')+'>'+esc(x.full_name)+(x.investor_code?' · '+esc(x.investor_code):'')+'</option>').join('')+'</select></div>':'';
       const viewTitle=selected?esc(selected.full_name):selectedPortfolioInvestor==='shared'?'Kepemilikan bersama':'seluruh investor';
       return `<div class="page-head"><div><h2>Portofolio</h2><p>${isAdmin()?'Lihat kepemilikan gabungan atau pilih investor untuk memeriksa portofolio masing-masing.':'Ringkasan aset dari transaksi akun Anda.'}</p></div>${filter}</div>
+        <div class="summary-groups">
+          <section class="summary-group asset-group"><div class="summary-group-head"><div><strong>Total Aset</strong><span>Nilai pasar aset + saldo cash</span></div><div class="summary-primary">${money(totalAssets)}</div></div><div class="summary-submetrics">${metric('Nilai Pasar',priced.length?money(totalValue):'—',priced.length+' dari '+prepared.length+' aset memiliki harga','◈')}${metric('Sisa Cash',money(cashBalance),'Kas setelah setoran, transaksi, dan dividen','▣',cashBalance<0?'negative':'')}</div></section>
+          <section class="summary-group capital-group"><div class="summary-group-head"><div><strong>Modal Bersih</strong><span>Setoran dikurangi penarikan</span></div><div class="summary-primary">${money(netCapitalPortfolio)}</div></div><div class="summary-submetrics">${metric('Total Top Up',money(capitalTotal),'Akumulasi setoran modal','＋')}</div></section>
+        </div>
         <div class="grid metrics portfolio-metrics">
-          ${metric('Total Aset',money(totalAssets),'Nilai pasar aset + saldo cash'+(priced.length<prepared.length?' · '+(prepared.length-priced.length)+' aset belum dihargai':''),'◈')}
-          ${metric('Nilai Pasar',priced.length?money(totalValue):'—',priced.length+' dari '+prepared.length+' aset memiliki harga','◈')}
-          ${metric('Saldo Cash',money(cashBalance),'Setoran − penarikan − pembelian + penjualan + dividen bersih','▣',cashBalance<0?'negative':'')}
           ${metric('Total Diinvestasikan',money(totalInvested),'Akumulasi modal pada posisi aktif','↗')}
           ${metric('Unrealized P/L',totalPl===null?'—':money(totalPl),totalPl===null?'Lengkapi harga pasar seluruh aset':(totalPlPct===null?'':pctFmt(totalPlPct)+' dari total investasi'),'⌁',totalPl===null?'':totalPl>=0?'positive':'negative')}
           ${metric('Realized P/L (Bruto)',money(realizedGross),'Laba/rugi transaksi jual yang sudah terealisasi','◉',realizedGross>=0?'positive':'negative')}
           ${metric('Profit Bersih untuk Dibagi',money(netRealizedProfit),'P/L terealisasi + dividen bersih − broker fee','％',netRealizedProfit>=0?'positive':'negative')}
           ${metric('Hak Investor (50%)',money(investorProfitShare),'Porsi investor dari profit positif','♙','positive')}
           ${metric('Hak AAI (50%)',money(aaiProfitShare),'Porsi AAI dari profit positif','◆','gold')}
-        </div>
-        <section class="card portfolio-growth"><div class="card-head"><div><h3>Pertumbuhan Aset</h3><div class="card-sub">Riwayat total aset termasuk saldo cash · ${snapshotRows.length} titik data</div></div></div><div class="chart-area">${chartSvg(snapshotRows)}</div><div class="muted small" style="margin-top:8px">Grafik berdasarkan snapshot aktual yang dicatat Admin. Grafik investor hanya menampilkan data portofolio miliknya.</div></section>
+        </div>        <section class="card portfolio-growth"><div class="card-head"><div><h3>Pertumbuhan Aset</h3><div class="card-sub">Riwayat total aset termasuk saldo cash · ${snapshotRows.length} titik data</div></div></div><div class="chart-area">${chartSvg(snapshotRows)}</div><div class="muted small" style="margin-top:8px">Grafik berdasarkan snapshot aktual yang dicatat Admin. Grafik investor hanya menampilkan data portofolio miliknya.</div></section>
         <section class="card portfolio-capital"><div class="card-head"><div><div><h3>Riwayat Top Up</h3><div class="card-sub">Tanggal dan nominal setoran modal ${showCapitalInvestor?'seluruh investor':'investor terpilih'}</div></div></div><div class="toolbar"><span class="tag draft">${capitalRows.length} SETORAN</span><strong>Total Top Up: ${money(capitalTotal)}</strong></div><div class="table-wrap"><table><thead><tr>${showCapitalInvestor?'<th>INVESTOR</th>':''}<th>TANGGAL</th><th>JENIS</th><th>NOMINAL</th><th>REFERENSI</th><th>CATATAN</th></tr></thead><tbody>${capitalRowsHtml||'<tr><td colspan="'+(showCapitalInvestor?6:5)+'" class="table-empty">Belum ada riwayat top up.</td></tr>'}</tbody></table></div></section>
         <div class="portfolio-list">
           ${prepared.length?prepared.map(p=>`<section class="card portfolio-item">
