@@ -511,7 +511,7 @@
         }else if(type==='transaction'){
           const isIdx=v.market==='IDX',qty=Number(v.quantity),price=Number(v.unit_price),fx=isIdx?1:Number(v.fx_to_idr);
           if(!(qty>0)||!(price>0)||!(fx>0))throw new Error('Kuantitas, harga, dan kurs harus lebih besar dari 0.');
-          const payload={investor_id:v.investor_id||null,market:v.market,symbol:v.symbol.toUpperCase().trim(),asset_name:v.asset_name||null,side:v.side,quantity:qty,unit_price:price,currency:isIdx?'IDR':v.currency,fx_to_idr:fx,broker_fee_idr:Number(v.broker_fee_idr||0),realized_pnl_idr:v.side==='BUY'?0:Number(v.realized_pnl_idr||0),trade_date:v.trade_date,notes:v.notes||null,created_by:currentUser.id};
+          const payload={investor_id:v.investor_id||null,market:v.market,symbol:v.symbol.toUpperCase().trim(),asset_name:v.asset_name||null,side:v.side,quantity:qty,unit_price:price,currency:isIdx?'IDR':v.currency,fx_to_idr:fx,broker_fee_idr:Number(v.broker_fee_idr||0),trade_date:v.trade_date,notes:v.notes||null,created_by:currentUser.id};
           const {error}=await supabase.from('portfolio_transactions').insert(payload);if(error)throw error;notify('Transaksi berhasil dicatat.');
         }else if(type==='distribution'){
           const {data:out,error}=await supabase.functions.invoke('aai-admin',{body:{action:'create-distribution',period_start:v.period_start,period_end:v.period_end,notes:v.notes||''}});if(error)throw error;if(out?.error)throw new Error(out.error);notify(out.distribution_count?`Draft Profit Sharing dibuat untuk ${out.distribution_count} investor secara terpisah.`:out.message||'Tidak ada aktivitas portofolio pada periode ini.');
