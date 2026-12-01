@@ -264,6 +264,7 @@
       if(total<=0)return `<div class="table-empty">Alokasi berdasarkan nilai pasar belum tersedia karena harga pasar posisi belum diisi.</div>`;
       return `<div class="alloc-list">${v.map(x=>{const amount=priced.filter(p=>p.market===x.key).reduce((s,p)=>s+Number(p.quantity)*Number(p.market_price)*Number(p.fx_to_idr),0),pct=amount/total*100;return `<div class="alloc-row"><div class="alloc-name"><span class="legend-dot" style="background:${x.color}"></span>${x.name}</div><div class="alloc-val">${pct.toFixed(1)}%</div><div class="track"><span style="width:${pct}%;background:${x.color}"></span></div></div>`}).join('')}</div>`;
     }
+    const marketTag=m=>`<span class="tag ${m==='IDX'?'idx':m==='US'?'us':'crypto'}">${m==='IDX'?'BEI':m==='US'?'US STOCK':'CRYPTO'}</span>`;
     function scopedOverviewPage(investorId){
       const admin=isAdmin(),shared=investorId==='shared';
       const positions=(data.positions||[]).filter(p=>shared?!p.investor_id:p.investor_id===investorId);
