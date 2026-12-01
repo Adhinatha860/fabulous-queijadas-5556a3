@@ -265,6 +265,22 @@
       return `<div class="alloc-list">${v.map(x=>{const amount=priced.filter(p=>p.market===x.key).reduce((s,p)=>s+Number(p.quantity)*Number(p.market_price)*Number(p.fx_to_idr),0),pct=amount/total*100;return `<div class="alloc-row"><div class="alloc-name"><span class="legend-dot" style="background:${x.color}"></span>${x.name}</div><div class="alloc-val">${pct.toFixed(1)}%</div><div class="track"><span style="width:${pct}%;background:${x.color}"></span></div></div>`}).join('')}</div>`;
     }
     const marketTag=m=>`<span class="tag ${m==='IDX'?'idx':m==='US'?'us':'crypto'}">${m==='IDX'?'BEI':m==='US'?'US STOCK':'CRYPTO'}</span>`;
+    function transactionTable(rows){
+      const items=(rows||[]).slice().sort((a,b)=>String(b.trade_date||'').localeCompare(String(a.trade_date||''))||String(b.created_at||'').localeCompare(String(a.created_at||'')));
+      if(!items.length)return '<div class="table-empty">Belum ada transaksi yang tercatat.</div>';
+      const admin=isAdmin();
+      return '<div class="table-wrap"><table><thead><tr><th>TANGGAL</th>'+(admin?'<th>INVESTOR</th>':'')+'<th>ASET</th><th>AKTIVITAS</th><th>QTY</th><th>HARGA</th><th>REALIZED P/L</th></tr></thead><tbody>'+
+        items.map(t=>{
+          const investor=(data.investors||[]).find(i=>i.id===t.investor_id);
+          const buy=t.side==='BUY';
+          const qty=Number(t.quantity||0),price=Number(t.unit_price||0);
+          const pnl=Number(t.realized_pnl_idr||0);
+          return '<tr><td>'+dateFmt(t.trade_date)+'</td>'+(admin?'<td>'+esc(investor?.full_name||(t.investor_id?'Investor':'Bersama'))+'</td>':'')+
+            '<td><div class="symbol">'+esc(t.symbol||'—')+'</div><div class="subsymbol">'+marketTag(t.market)+(t.asset_name?' · '+esc(t.asset_name):'')+'</div></td>'+
+            '<td><span class="tag '+(buy?'buy':'sell')+'">'+(buy?'BELI':'JUAL')+'</span></td><td>'+num(qty)+'</td><td>'+money(price*(Number(t.fx_to_idr)||1))+'</td>'+
+            '<td class="'+(pnl>=0?'positive':'negative')+'">'+(buy?'—':money(pnl))+'</td></tr>';
+        }).join('')+'</tbody></table></div>';
+    }
     function scopedOverviewPage(investorId){
       const admin=isAdmin(),shared=investorId==='shared';
       const positions=(data.positions||[]).filter(p=>shared?!p.investor_id:p.investor_id===investorId);
