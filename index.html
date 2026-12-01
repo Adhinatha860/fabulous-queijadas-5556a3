@@ -182,6 +182,12 @@
     .overview-metrics .metric:nth-child(n+4) .metric-value,.portfolio-metrics .metric:nth-child(n+4) .metric-value{font-size:19px;margin:9px 0 5px}
     html[data-theme="light"] .overview-metrics .metric:nth-child(-n+3),html[data-theme="light"] .portfolio-metrics .metric:nth-child(-n+3){background:linear-gradient(145deg,#fffdf8,#f5f0e6);border-color:#d8c8a7}
     @media(max-width:760px){.overview-metrics,.portfolio-metrics{gap:10px}.overview-metrics .metric:nth-child(-n+3),.portfolio-metrics .metric:nth-child(-n+3){min-height:126px}}
+    .transaction-actions{position:relative;display:inline-block}
+    .transaction-actions>summary{list-style:none;cursor:pointer;white-space:nowrap}
+    .transaction-actions>summary::-webkit-details-marker{display:none}
+    .transaction-actions-menu{position:absolute;right:0;top:calc(100% + 5px);z-index:30;display:flex;flex-direction:column;gap:5px;min-width:105px;padding:7px;background:var(--panel,#182334);border:1px solid var(--border);border-radius:9px;box-shadow:0 10px 25px #0005}
+    .transaction-actions-menu .btn{width:100%;text-align:left;justify-content:flex-start}
+    .transaction-actions-menu .danger{color:var(--danger,#e36b6b)}
 </style>
 </head>
 <body>
@@ -351,7 +357,7 @@
             '<td>'+localMoney(gross)+'</td><td>'+localMoney(fee)+'</td>'+
             '<td class="'+(pnl>=0?'positive':'negative')+'">'+(buy?'—':localMoney(pnl))+'</td>'+
             '<td>'+esc(t.notes||'—')+'</td>'+
-            (admin?'<td><div class="toolbar"><button class="btn ghost small-btn" data-transaction-edit="'+esc(t.id)+'">Edit</button><button class="btn ghost small-btn" data-transaction-delete="'+esc(t.id)+'">Hapus</button></div></td>':'')+
+            (admin?'<td><details class="transaction-actions"><summary class="btn ghost small-btn">Kelola</summary><div class="transaction-actions-menu"><button type="button" class="btn ghost small-btn" data-transaction-edit="'+esc(t.id)+'">Edit</button><button type="button" class="btn ghost small-btn danger" data-transaction-delete="'+esc(t.id)+'">Hapus</button></div></details></td>':'')+
             '</tr>';
         }).join('')+'</tbody></table></div>';
     }
