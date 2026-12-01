@@ -280,7 +280,7 @@
       if(!data.snapshots?.length)alerts.push('Belum ada snapshot historis untuk grafik pertumbuhan aset.');
       if(pending>0)alerts.push('Profit Sharing belum dibayar sebesar '+money(pending)+'.');
       const metrics=[
-        metric('Total Aset AAI',t.pricedCount?money(totalAssets):'—',t.unpricedCount?t.pricedCount+' posisi berharga · '+t.unpricedCount+' belum berharga · termasuk cash':'Nilai pasar seluruh posisi + saldo cash','◈'),
+        metric('Total Aset AAI',money(totalAssets),t.unpricedCount?t.pricedCount+' posisi berharga · '+t.unpricedCount+' belum berharga · termasuk cash':'Nilai pasar seluruh posisi + saldo cash','◈'),
         metric('Invested Cost',t.invested?money(t.invested):'—','Nilai cost posisi yang masih dimiliki','↗'),
         metric('Net Capital',t.capital?money(t.capital):'—','Setoran dikurangi penarikan seluruh investor','◉'),
         metric('Unrealized P/L',t.pricedCount?money(t.unrealized):'—',pct===null?'Persentase belum tersedia':pctFmt(pct)+' dari invested cost','⌁',t.unrealized>=0?'positive':'negative'),
@@ -382,7 +382,7 @@
       const viewTitle=selected?esc(selected.full_name):selectedPortfolioInvestor==='shared'?'Kepemilikan bersama':'seluruh investor';
       return `<div class="page-head"><div><h2>Portofolio</h2><p>${isAdmin()?'Lihat kepemilikan gabungan atau pilih investor untuk memeriksa portofolio masing-masing.':'Ringkasan aset dari transaksi akun Anda.'}</p></div>${filter}</div>
         <div class="grid metrics portfolio-metrics">
-          ${metric('Total Aset',priced.length?money(totalAssets):'—','Nilai pasar aset + saldo cash'+(priced.length<prepared.length?' · '+(prepared.length-priced.length)+' aset belum dihargai':''),'◈')}
+          ${metric('Total Aset',money(totalAssets),'Nilai pasar aset + saldo cash'+(priced.length<prepared.length?' · '+(prepared.length-priced.length)+' aset belum dihargai':''),'◈')}
           ${metric('Nilai Pasar',priced.length?money(totalValue):'—',priced.length+' dari '+prepared.length+' aset memiliki harga','◈')}
           ${metric('Saldo Cash',money(cashBalance),'Setoran − penarikan − pembelian + penjualan + dividen bersih','▣',cashBalance<0?'negative':'')}
           ${metric('Total Diinvestasikan',money(totalInvested),'Akumulasi modal pada posisi aktif','↗')}
