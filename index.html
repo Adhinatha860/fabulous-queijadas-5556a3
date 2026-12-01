@@ -144,7 +144,19 @@
     html[data-theme="light"] .toast.error{background:#fbecee;border-color:#efc7cd;color:#9d3541}
     .theme-toggle{min-width:38px;min-height:34px;padding:6px 10px;display:inline-flex;align-items:center;justify-content:center;gap:6px}
     @media(max-width:760px){.theme-toggle{min-width:38px;width:auto}}
-  </style>
+  
+    /* Hierarki kartu KPI: tiga angka utama ditonjolkan, metrik pendukung lebih ringkas. */
+    .overview-metrics,.portfolio-metrics{align-items:stretch;gap:13px;margin-bottom:20px}
+    .overview-metrics .metric,.portfolio-metrics .metric{position:relative;overflow:hidden;transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease}
+    .overview-metrics .metric:hover,.portfolio-metrics .metric:hover{transform:translateY(-2px);border-color:#8c754e;box-shadow:0 12px 30px #00000024}
+    .overview-metrics .metric:nth-child(-n+3),.portfolio-metrics .metric:nth-child(-n+3){background:linear-gradient(145deg,#202b39,#142033 82%);border-color:#756344;min-height:140px}
+    .overview-metrics .metric:nth-child(-n+3)::before,.portfolio-metrics .metric:nth-child(-n+3)::before{content:'';position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--gold)}
+    .overview-metrics .metric:nth-child(-n+3) .metric-value,.portfolio-metrics .metric:nth-child(-n+3) .metric-value{font-size:clamp(19px,2vw,25px);margin-top:15px}
+    .overview-metrics .metric:nth-child(n+4),.portfolio-metrics .metric:nth-child(n+4){min-height:112px;padding:15px 17px}
+    .overview-metrics .metric:nth-child(n+4) .metric-value,.portfolio-metrics .metric:nth-child(n+4) .metric-value{font-size:19px;margin:9px 0 5px}
+    html[data-theme="light"] .overview-metrics .metric:nth-child(-n+3),html[data-theme="light"] .portfolio-metrics .metric:nth-child(-n+3){background:linear-gradient(145deg,#fffdf8,#f5f0e6);border-color:#d8c8a7}
+    @media(max-width:760px){.overview-metrics,.portfolio-metrics{gap:10px}.overview-metrics .metric:nth-child(-n+3),.portfolio-metrics .metric:nth-child(-n+3){min-height:126px}}
+</style>
 </head>
 <body>
   <div id="root">
@@ -357,7 +369,7 @@
       if(unassigned)alerts.push(unassigned+' transaksi belum dihubungkan ke investor.');
       if(!data.snapshots?.length)alerts.push('Belum ada snapshot historis untuk grafik pertumbuhan aset.');
       if(pending>0)alerts.push('Profit Sharing belum dibayar sebesar '+money(pending)+'.');
-      const metrics=[metric('Total Aset AAI',money(totalAssets),'Nilai pasar seluruh posisi + saldo cash','◈'),metric('Invested Cost',money(t.invested),'Cost posisi yang masih dimiliki','↗'),metric('Net Capital',money(t.capital),'Setoran dikurangi penarikan','◉'),metric('Unrealized P/L',money(t.unrealized),pct===null?'Persentase belum tersedia':pctFmt(pct),'⌁',t.unrealized>=0?'positive':'negative'),metric('Realized P/L + Dividends',money(realizedIncome),'Broker fee: '+money(t.fees),'◉',realizedIncome>=0?'positive':'negative'),metric('Active Investors',String(t.activeInvestors.length),positions.length+' posisi','♙')].join('');
+      const metrics=[metric('Total Aset AAI',money(totalAssets),'Nilai pasar seluruh posisi + saldo cash','◈'),metric('Modal Bersih',money(t.capital),'Setoran dikurangi penarikan','◉'),metric('Nilai Pasar',money(t.value),'Nilai seluruh posisi berdasarkan harga pasar','◈'),metric('Saldo Cash',money(cashBalance),'Kas setelah setoran, transaksi, dan dividen','▣',cashBalance<0?'negative':''),metric('Invested Cost',money(t.invested),'Cost posisi yang masih dimiliki','↗'),metric('Unrealized P/L',money(t.unrealized),pct===null?'Persentase belum tersedia':pctFmt(pct),'⌁',t.unrealized>=0?'positive':'negative'),metric('Realized P/L + Dividends',money(realizedIncome),'Setelah memperhitungkan broker fee: '+money(t.fees),'◉',realizedIncome>=0?'positive':'negative'),metric('Active Investors',String(t.activeInvestors.length),positions.length+' posisi','♙')].join('');
       const marketHtml=markets.map(m=>'<tr><td><strong>'+m.n+'</strong><div class="subsymbol">'+m.ps.length+' posisi</div></td><td>'+(m.v?money(m.v):'—')+'</td><td>'+m.pct.toFixed(1)+'%</td><td class="'+(m.pl>=0?'positive':'negative')+'">'+money(m.pl)+'</td></tr>').join('');
       const topHtml=ranked.length?ranked.slice(0,3).concat(ranked.length>3?ranked.slice(-3).reverse():[]).map(p=>'<tr><td><strong>'+esc(p.symbol)+'</strong><div class="subsymbol">'+marketTag(p.market)+(p.investor_id?' · '+esc(investors.find(i=>i.id===p.investor_id)?.full_name||'Investor'):'')+'</div></td><td>'+money(p.v)+'</td><td class="'+(p.pl>=0?'positive':'negative')+'">'+money(p.pl)+'</td><td class="'+(p.r>=0?'positive':'negative')+'">'+pctFmt(p.r)+'</td></tr>').join(''):'<tr><td colspan="4" class="table-empty">Belum ada posisi berharga.</td></tr>';
       const alertHtml=alerts.length?alerts.map(x=>'<div class="alert-item"><span class="alert-mark">!</span><div>'+esc(x)+'</div></div>').join(''):'<div class="alert-item success"><span class="alert-mark">✓</span><div>Tidak ada peringatan utama.</div></div>';
