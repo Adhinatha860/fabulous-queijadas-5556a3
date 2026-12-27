@@ -316,6 +316,32 @@
       const dividends=(data.dividends||[]).filter(belongs).reduce((sum,d)=>sum+Number(d.net_amount_idr||0),0);
       return capital+tradeFlow+dividends;
     }
+    function investorEntitlement(capitalRows,actualAssets,netProfit,asOf=new Date()){
+      const dayMs=86400000, end=new Date(Date.UTC(asOf.getUTCFullYear(),asOf.getUTCMonth(),asOf.getUTCDate()));
+      const movements=(capitalRows||[]).slice().sort((a,b)=>String(a.movement_date||'').localeCompare(String(b.movement_date||''))||String(a.created_at||'').localeCompare(String(b.created_at||'')));
+      const tranches=[];
+      const daysBetween=(a,b)=>Math.max(0,Math.floor((b-a)/dayMs));
+      for(const row of movements){
+        const amount=Math.max(0,Number(row.amount_idr||0));
+        const date=new Date((row.movement_date||end.toISOString().slice(0,10))+'T00:00:00Z');
+        if(row.movement_type==='deposit'){if(amount>0)tranches.push({remaining:amount,from:date});}
+        else if(row.movement_type==='withdrawal'){
+          let left=amount;
+          for(const lot of tranches){if(left<=0)break;const used=Math.min(lot.remaining,left);lot.remaining-=used;left-=used;}
+        }
+      }
+      const netCapital=tranches.reduce((sum,lot)=>sum+lot.remaining,0);
+      const accruedYield=tranches.reduce((sum,lot)=>sum+lot.remaining*0.06*daysBetween(lot.from,end)/365,0);
+      const distributableProfit=Math.max(0,Number(netProfit||0));
+      const investorProfitShare=distributableProfit*0.5;
+      const minimumEntitlement=netCapital+accruedYield;
+      const profitShareEntitlement=netCapital+investorProfitShare;
+      const useMinimum=profitShareEntitlement<minimumEntitlement;
+      const entitlement=Math.max(minimumEntitlement,profitShareEntitlement);
+      return {netCapital,accruedYield,minimumEntitlement,investorProfitShare,profitShareEntitlement,entitlement,
+        support:Math.max(0,entitlement-Number(actualAssets||0)),companyShare:distributableProfit-investorProfitShare,
+        mode:useMinimum?'minimum':'profit-share',days:tranches.reduce((n,lot)=>n+(lot.remaining>0?daysBetween(lot.from,end):0),0)};
+    }
     function chartSvg(snapshotRows){
       const rows=snapshotRows||data.snapshots||[];if(rows.length<2)return `<div style="height:210px;display:grid;place-items:center;color:#7f91a7;font-size:11px;text-align:center">Belum ada riwayat pertumbuhan aset.<br>Catat nilai portofolio secara berkala untuk membentuk grafik pertumbuhan.</div>`;
       const vals=rows.map(r=>Number(r.portfolio_value_idr)+Number(r.cash_balance_idr||0));const min=Math.min(...vals),max=Math.max(...vals),range=max-min||1;const W=680,H=190,L=10,R=12,T=15,B=30;const pts=vals.map((v,i)=>`${L+i*(W-L-R)/(vals.length-1)},${T+(max-v)/range*(H-T-B)}`).join(' ');const area=`${L},${H-B} ${pts} ${W-R},${H-B}`;
@@ -375,17 +401,17 @@
       const realized=transactions.reduce((v,t)=>v+Number(t.realized_pnl_idr||0),0);
       const fees=transactions.reduce((v,t)=>v+Number(t.broker_fee_idr||0),0);
       const dividendNet=dividends.reduce((v,d)=>v+Number(d.net_amount_idr||0),0);
-      const cash=cashBalanceFor(investorId),totalAssets=marketValue+cash,netProfit=realized+dividendNet-fees,distributable=Math.max(0,netProfit);
-      const netCapital=capital.reduce((v,c)=>v+(c.movement_type==='deposit'?1:-1)*Number(c.amount_idr||0),0);
+      const cash=cashBalanceFor(investorId),actualAssets=marketValue+cash,netProfit=realized+dividendNet-fees,distributable=Math.max(0,netProfit);
+      const entitlement=investorEntitlement(capital,actualAssets,netProfit),netCapital=entitlement.netCapital,totalAssets=entitlement.entitlement;
       const topUpRows=capital.filter(c=>c.movement_type==='deposit').slice().sort((a,b)=>String(b.movement_date||'').localeCompare(String(a.movement_date||''))||String(b.created_at||'').localeCompare(String(a.created_at||''))).slice(0,5);
       const topUpHistoryHtml=topUpRows.length?'<div class="capital-history"><div class="capital-history-title">Riwayat Top Up Terbaru</div><div class="table-wrap"><table><thead><tr><th>TANGGAL</th>'+(admin&&investorId==='all'?'<th>INVESTOR</th>':'')+'<th>NILAI TOP UP</th></tr></thead><tbody>'+topUpRows.map(c=>'<tr><td>'+dateFmt(c.movement_date)+'</td>'+(admin&&investorId==='all'?'<td>'+esc((data.investors||[]).find(i=>i.id===c.investor_id)?.full_name||'Investor')+'</td>':'')+'<td><div class="accounting-value"><span>Rp</span><strong>'+accountingNum(c.amount_idr)+'</strong></div></td></tr>').join('')+'</tbody></table></div></div>':'<div class="capital-history"><div class="capital-history-title">Riwayat Top Up</div><div class="table-empty">Belum ada setoran modal.</div></div>';
       const pct=invested>0?unrealized/invested*100:null;
       const investor=(data.investors||[]).find(i=>i.id===investorId);
       const scopeName=investor?.full_name||'Portofolio saya';
       const metrics='<div class="summary-groups">'+
-        '<section class="summary-group asset-group"><div class="summary-group-head"><div><strong>Total Aset</strong><span>Nilai seluruh aset yang dikelola</span></div><div class="summary-primary">'+money(totalAssets)+'</div></div><div class="summary-submetrics">'+metric('Nilai Pasar',accountingValue(marketValue),priced.length+' posisi memiliki harga','◈')+metric('Sisa Cash',accountingValue(cash),'Kas tersedia setelah aktivitas portofolio','▣',cash<0?'negative':'')+'</div></section>'+
+        '<section class="summary-group asset-group"><div class="summary-group-head"><div><strong>Total Aset / Hak Investor</strong><span>'+ (entitlement.mode==='minimum'?'Jaminan minimum 6% per tahun':'Bagi hasil 50:50') +'</span></div><div class="summary-primary">'+money(totalAssets)+'</div></div><div class="summary-submetrics">'+metric('Nilai Pasar',accountingValue(marketValue),priced.length+' posisi memiliki harga','◈')+metric('Sisa Cash',accountingValue(cash),'Kas tersedia setelah aktivitas portofolio','▣',cash<0?'negative':'')+metric('Imbal Hasil Minimum',money(entitlement.accruedYield),'6% p.a. dihitung harian per setoran','％')+metric('Dukungan AAI',money(entitlement.support),entitlement.support>0?'Kekurangan yang ditanggung AAI':'Tidak ada kekurangan', '◆',entitlement.support>0?'gold':'')+'</div><div class="muted small" style="margin-top:10px">Nilai aset aktual: '+money(actualAssets)+' · Hak investor dihitung otomatis menggunakan nilai yang lebih tinggi antara modal + imbal hasil minimum dan modal + 50% keuntungan terealisasi bersih (P/L + dividen − biaya transaksi).</div></section>'+
         '<section class="summary-group capital-group"><div class="summary-group-head"><div><strong>Total Modal Bersih</strong><span>Setoran dikurangi penarikan</span></div><div class="summary-primary">'+money(netCapital)+'</div></div>'+topUpHistoryHtml+'</section></div>'+
-        '<div class="grid metrics overview-metrics">'+metric('Unrealized P/L',money(unrealized),pct===null?'Persentase belum tersedia':pctFmt(pct)+' dari invested cost','⌁',unrealized>=0?'positive':'negative')+metric('Realized P/L Bersih',money(netProfit),'P/L jual + dividen bersih − broker fee','◉',netProfit>=0?'positive':'negative')+metric('Hak Investor (50%)',money(distributable*.5),'Estimasi porsi investor dari profit positif','♙','positive')+metric('Hak AAI (50%)',money(distributable*.5),'Estimasi porsi AAI dari profit positif','◆','gold')+'</div>';
+        '<div class="grid metrics overview-metrics">'+metric('Unrealized P/L',money(unrealized),pct===null?'Persentase belum tersedia':pctFmt(pct)+' dari invested cost','⌁',unrealized>=0?'positive':'negative')+metric('Realized P/L Bersih',money(netProfit),'P/L jual + dividen bersih − broker fee','◉',netProfit>=0?'positive':'negative')+metric('Hak Investor 50:50',money(entitlement.profitShareEntitlement),'Modal bersih + 50% keuntungan terealisasi bersih','♙','positive')+metric('Batas Minimum 6%',money(entitlement.minimumEntitlement),'Modal bersih + imbal hasil akrual','％','gold')+'</div>';
       const marketRows=[{k:'IDX',n:'Saham Indonesia'},{k:'US',n:'Saham Amerika'},{k:'CRYPTO',n:'Aset Kripto'}].map(m=>{
         const ps=positions.filter(p=>p.market===m.k),v=ps.filter(p=>Number(p.market_price)>0).reduce((a,p)=>a+Number(p.quantity)*Number(p.market_price)*Number(p.fx_to_idr||1),0);
         const pl=ps.filter(p=>Number(p.market_price)>0).reduce((a,p)=>a+(Number(p.market_price)-Number(p.average_cost))*Number(p.quantity)*Number(p.fx_to_idr||1),0);
